@@ -22,7 +22,10 @@
      known there), those cars become AI cars on the host (type 2: driven by 0x4447d0/0x446420);
    - each time the host's client sends its own car's state (0x440530), it sends each AI car's too,
      as if that car were the host's (0x4c502c the car sent); the server passes it on to the others
-     but not back to the host (its client's slot, +0x14, is the AI car's for the call);
+     but not back to the host (its client's slot, +0x14, is the AI car's for the call), each AI
+     car's in a queue place of its own (0x48f340);
+   - a network race's step gives the AI's controls to the cars' physics only for this computer's
+     player's car: the host's AI cars get theirs too (after it, 0x4425f0);
    - when the race ends (0x48d810), the server's player count goes back to the people.
 
    INSANE_NET_LOG=1 logs what is done (lines "netai: ..."). */
@@ -274,6 +277,53 @@ static int state_send_hook(CPU *c)
     return 1;
 }
 
+/* 0x4425f0, called by the race's step (0x48a4b0) after it has given the cars their controls
+   (0x49f9b0). In a network race it gives them only to this computer's player's car (type 1, at
+   0x48a68c; the others' come from the network), where single player gives them to every car
+   (0x48ab09): the AI cars here got the AI's controls but their physics never did, so they stood
+   still and nothing could move them. They get theirs here, as single player gives them. */
+#define F_VEHICLE_CONTROLS 0x49f9b0u     /* (object, controls, participant) */
+#define CONTROLS        0x155d308u      /* 8 bytes each car */
+#define PART_OBJECT     0xb8u
+static int cars_step_hook(CPU *c)
+{
+    if (R32(c->esp) != 0x48a6bbu || !R32(SRV_RUNNING) || !ai_count)
+        return 0;                       /* not the network race's step */
+    static int told;
+    int n = 0;
+    for (int s = 0; s < (int)R32(PART_COUNT) && s < 16; s++) {
+        uint32_t p = part(s), obj = R32(p + PART_OBJECT);
+        if (R32(p + PART_TYPE) != 2 || !obj)
+            continue;
+        guest_call(c, F_VEHICLE_CONTROLS, 3, obj, CONTROLS + 8u * (uint32_t)s, p);
+        n++;
+    }
+    if (n && !told) {
+        told = 1;
+        ALOG("the AI's controls go to %d car%s", n, n == 1 ? "" : "s");
+    }
+    return 0;
+}
+
+/* 0x48f340(owner, to, message, length): the server keeps one state message (0x52) waiting for
+   each pair of the car owner's computer and the one it goes to, a newer one replacing it, and
+   sends the oldest when the connection is free (0x48f170). The AI cars all have the host's
+   computer as their owner, so each replaced the one before and only the last AI car's state ever
+   reached the others: each gets an owner of its own here (an id no computer has). */
+static int relay_queue_hook(CPU *c)
+{
+    uint32_t msg = ARG(2);
+    if (!ai_count || !msg || R8(msg) != 0x52)
+        return 0;
+    int slot = R8(msg + 1);
+    for (int k = 0; k < ai_count; k++)
+        if (ai_slot[k] == slot) {
+            W32(c->esp + 4, AI_ID + 0x80u + (uint32_t)slot);
+            break;
+        }
+    return 0;
+}
+
 /* dplay.c: a session ends */
 void netai_session_end(void)
 {
@@ -291,6 +341,8 @@ void netai_init(void)
     hook_net_game_start = game_start_hook;
     hook_net_game_stop = game_stop_hook;
     hook_net_state_send = state_send_hook;
+    hook_net_cars_step = cars_step_hook;
+    hook_net_relay_queue = relay_queue_hook;
     prev_game_start = hook_game_start;  /* enhanced.c's */
     hook_game_start = client_game_start_hook;
     prev_link_pool = hook_link_pool;    /* opponents.c's, if any */

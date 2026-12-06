@@ -170,6 +170,8 @@ HOOKS = {
     0x48d6c0: 'net_game_start',
     0x48d810: 'net_game_stop',
     0x440530: 'net_state_send',
+    0x4425f0: 'net_cars_step',
+    0x48f340: 'net_relay_queue',
     0x44ea50: 'drivers_load',
     0x47a200: 'model_next',
     0x47a250: 'model_prev',
