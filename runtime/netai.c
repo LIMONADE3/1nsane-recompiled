@@ -889,6 +889,14 @@ void netai_watch(char *out, size_t size)
     for (int s = 0; s < n && s < 16 && o + 24 < size; s++)
         o += (size_t)snprintf(out + o, size - o, "%s%d:%u/%x", s ? " " : "", s, R32(part(s) + PART_TYPE),
                               R32(part(s) + PART_ID));
+    {   /* this computer's car and what its state sending (0x440530) needs */
+        int me = (int)R32(0x4c502c);
+        uint32_t ph = me >= 0 && me < 16 ? R32(part(me) + 0xb8) : 0;
+        o += (size_t)snprintf(out + o, size - o, " | mine %d: type %u obj %x veh %x sent %u every %d net %u rec %u srvlocal %u joined-mid %u objfix %u",
+                              me, me >= 0 && me < 16 ? R32(part(me) + PART_TYPE) : 0, ph, ph ? R32(ph + 0x98) : 0,
+                              R32(STATE_SENT_AT), (int)R32(0x4c4d6cu), R32(0x4ce054u), R32(0x4ce058u),
+                              R32(0x1ca5e78u), R32(0x155454cu), R32(0x15481f4u));
+    }
     for (int s = 0; s < n && s < 16 && o + 260 < size; s++) {
         if (!is_ai_id(R32(part(s) + PART_ID)) && s != 0)
             continue;
