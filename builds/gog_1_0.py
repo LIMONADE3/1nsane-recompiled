@@ -172,13 +172,7 @@ HOOKS = {
     0x48d6c0: 'net_game_start',
     0x48d810: 'net_game_stop',
     0x48c610: 'cfg_read',        # (path): reads a .cfg file (the level's objtypes.cfg among them, from 0x45d2e8)
-    0x48dfd0: 'net_player_remove',
-    # the cars' positions in network races to a 65536th of a unit (netai.c): a client's message sent
-    # (0x483ad0(length, message): its car's 0x12 among them), the server's relay of a 0x12 as 0x52, a
-    # client's taking in of a 0x52 (0x4407c0(message + 1, ...))
-    0x483ad0: 'net_client_send',
-    0x48f420: 'net_relay_state',
-    0x4407c0: 'net_state_apply',  # (slot): a player out of the server's list, the later ones move up
+    0x48dfd0: 'net_player_remove',  # (slot): a player out of the server's list, the later ones move up
     0x440530: 'net_state_send',
     0x4425f0: 'net_cars_step',
     0x4a21a0: 'net_car_physics',
