@@ -45,8 +45,11 @@ static int fade_hook(CPU *c)
         return 0;
     }
     int n = (int)((t - tick) / period);
-    if (n <= 0)
-        return 1;                       /* not yet: the colour stays as it is this frame */
+    if (n <= 0) {                       /* not yet: the colour stays as it is this frame */
+        c->ret = R32(c->esp);           /* return at once (cdecl: the caller takes its arguments) */
+        c->esp += 4;
+        return 1;
+    }
     tick += n * period;
     W32(c->esp + 12, (uint32_t)(R32(c->esp + 12) * 60.0 * n / hud_fps + 0.5));
     return 0;
