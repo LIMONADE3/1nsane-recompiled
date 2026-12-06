@@ -43,18 +43,19 @@ and 7-Zip) and `ffmpeg` (the intro videos) to run it.
 
 With [MSYS2](https://www.msys2.org), in its UCRT64 environment:
 
-    pacman -S make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf \
+    pacman -S make mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf \
               mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-capstone \
               mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-zlib \
               mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
               mingw-w64-ucrt-x86_64-glslang mingw-w64-ucrt-x86_64-libarchive \
               mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-7zip mingw-w64-ucrt-x86_64-lld
 
-(lld links the program: GNU ld can't read the toolkit's weak defaults.) Optional extras:
+and build with clang, `make CC=clang CXX=clang++` (lld links the program: GNU ld can't read the
+toolkit's weak defaults, and a GCC build stops at start-up with "out of program memory"). Optional extras:
 `mingw-w64-ucrt-x86_64-vulkan-validation-layers`
 for INSANE_VK_VALIDATE=1, `mingw-w64-ucrt-x86_64-innoextract` to unpack the GOG installer. No Vulkan SDK
 is needed (`make` is MSYS's own make package). FSR 2 and the optional DLSS SDK go in third_party/ as
-its README says. `make` builds `build/1nsane.exe` and copies the helper programs it uses (FFmpeg,
+its README says. That builds `build/1nsane.exe` and copies the helper programs it uses (FFmpeg,
 7-Zip, libarchive) and their DLLs beside it, so it also runs outside MSYS2.
 
 ## Fan cars and maps

@@ -218,6 +218,18 @@ static int port_forced;          /* INSANE_NET_PORT given: it wins over the game
 static double now(void) { return (double)mono_ns() / 1e6; }
 
 #define NLOG(...) do { if (netlog) logmsg(LOG_ALWAYS, "net: " __VA_ARGS__); } while (0)
+
+/* INSANE_NET_LOG=2: a message's first bytes, in hex */
+static const char *hexstr(const uint8_t *b, uint32_t len, char *out, size_t size)
+{
+    size_t o = 0;
+    out[0] = 0;
+    for (uint32_t i = 0; i < len && i < 24 && o + 4 < size; i++)
+        o += (size_t)snprintf(out + o, size - o, "%s%02x", i ? " " : "", b[i]);
+    if (len > 24 && o + 4 < size)
+        snprintf(out + o, size - o, " ..");
+    return out;
+}
 #define NSAY(...) logmsg(LOG_ALWAYS, "net: " __VA_ARGS__)
 static void thread_start(void);
 
@@ -911,9 +923,12 @@ static void packet_in(DP *d, uint32_t ip, uint16_t port, const uint8_t *b, int l
 }
 
 /* every 20 ms or so: packets sent again, keep-alives, peers gone quiet */
+static void watch(DP *d, double t);
 static void tick(DP *d)
 {
     double t = now();
+    if (netlog > 1)
+        watch(d, t);
     for (int k = 0; k < MAX_PEERS; k++) {
         Peer *p = &d->peers[k];
         if (!p->used)
@@ -938,6 +953,20 @@ static void tick(DP *d)
         if (t - p->sent > PING_MS)
             peer_send(d, p, P_PING, NULL, 0);
     }
+}
+
+/* INSANE_NET_LOG=2: every 2 seconds in a session, the game's network race state (GOG Game.exe) */
+static void watch(DP *d, double t)
+{
+    static double last;
+    if (!d->in_session || t - last < 2000.0)
+        return;
+    last = t;
+    NLOG("watch: running %u timing %u connected %u frame %d ccopies %d base %u seq %d/%d "
+         "f3f0b0 %u f3f168 %u f454f8 %u f54d04 %u f55d438 %u f1554548 %u",
+         R32(0x21c70a4), R32(0x1548da0), R32(0x1ca5f68), (int)R32(0x155d38c), (int)R32(0x155d3a8),
+         R32(0x21c6b08), (int)R32(0x15548d8), (int)R32(0x154a9bc), R32(0x1c3f0b0), R32(0x1c3f168),
+         R32(0x1c454f8), R32(0x1c54d04), R32(0x155d438), R32(0x1554548));
 }
 
 static void *net_thread(void *arg)
@@ -986,7 +1015,7 @@ static void net_start(void)
     if (started)
         return;
     started = 1;
-    netlog = getenv("INSANE_NET_LOG") && atoi(getenv("INSANE_NET_LOG"));
+    netlog = getenv("INSANE_NET_LOG") ? atoi(getenv("INSANE_NET_LOG")) : 0;
     const char *p = getenv("INSANE_NET_PORT");
     if (p && atoi(p) > 0 && atoi(p) < 65536)
         base_port = (uint16_t)atoi(p), port_forced = 1;
@@ -1555,6 +1584,10 @@ METHOD(dp_Receive, 6)
         return DPERR_BUFFERTOOSMALL;
     }
     memcpy(gptr(data), m->data, m->len);
+    if (netlog > 1 && !(flags & DPRECEIVE_PEEK)) {
+        char h[100];
+        NLOG("recv %x -> %x, %u bytes: %s", m->from, m->to, m->len, hexstr(m->data, m->len, h, sizeof h));
+    }
     if (pfrom) W32(pfrom, m->from);
     if (pto) W32(pto, m->to);
     if (!(flags & DPRECEIVE_PEEK)) {
@@ -1615,7 +1648,10 @@ static uint32_t do_send(DP *d, uint32_t from, uint32_t to, uint32_t flags, uint3
             enqueue(d, DPID_SYSMSG, from, m, sizeof m);
     }
     pthread_mutex_unlock(&L);
-    if (netlog)
+    if (netlog > 1) {
+        char h[100];
+        NLOG("send %x -> %x, %u bytes%s: %s", from, to, len, g ? ", guaranteed" : "", hexstr(bytes, len, h, sizeof h));
+    } else if (netlog)
         NLOG("send %x -> %x, %u bytes%s", from, to, len, g ? ", guaranteed" : "");
     return flags & DPSEND_ASYNC ? DPERR_PENDING : DP_OK;
 }
