@@ -202,6 +202,7 @@ static int game_start_hook(CPU *c)
    players, so the others' lobbies would still list them (and the next race would count them): each
    leaves as a player does, the last first since the ones after it move up: 0x48dd60(slot, 0, 0)
    tells everyone with a 0x42, 0x48dfd0(slot) takes it out of the server's list. */
+#define F_RAW_SEND 0x4846d0u
 #define F_PLAYER_LEAVES 0x48dd60u
 #define F_PLAYER_REMOVE 0x48dfd0u
 static int game_stop_hook(CPU *c)
