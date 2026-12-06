@@ -234,12 +234,17 @@ static int game_stop_hook(CPU *c)
         stop_fix = -1;
     }
     if (humans >= 0 && (int)R32(SRV_PLAYERS) == humans + ai_count) {
+        /* removing the cars can stop the server inside this call, which comes back here: take what
+           is needed now and leave nothing for that call to find */
+        int h = humans, n = ai_count;
+        humans = -1;
+        ai_count = 0;
         /* the 0x42 carries the DirectPlay id of the player's computer, which for an AI car is the
            host's own: its own game took that for itself being sent away and closed the session.
            The message goes out with an id that is nobody's. */
         int hc = host_client();
         uint32_t cl = hc < 0 ? 0 : SRV_CLIENT + SRV_CLIENT_SIZE * (uint32_t)hc, dpid = cl ? R32(cl) : 0;
-        for (int k = ai_count - 1; k >= 0; k--) {
+        for (int k = n - 1; k >= 0; k--) {
             if (cl)
                 W32(cl, AI_ID + 0xffu);
             uint32_t rec = SRV_PLAYER + SRV_PLAYER_SIZE * (uint32_t)ai_slot[k];
@@ -272,16 +277,15 @@ static int game_stop_hook(CPU *c)
            right after this and the last would be lost. 0x48eca0(now) sends all that are waiting. */
         guest_call(c, F_QUEUE_PUMP, 1, 0x7ffffff0u);
         ALOG("the race is over: the AI cars left, %u players", R32(SRV_PLAYERS));
-        if ((int)R32(SRV_PLAYERS) != humans)
-            W32(SRV_PLAYERS, (uint32_t)humans);
+        if ((int)R32(SRV_PLAYERS) != h)
+            W32(SRV_PLAYERS, (uint32_t)h);
+        stop_fix = h;
     }
     {
         char st[200];
         srv_state(st, sizeof st);
         ALOG("server after the race: %s", st);
     }
-    if (humans >= 0)
-        stop_fix = humans;
     humans = -1;
     ai_count = 0;
     return 0;
