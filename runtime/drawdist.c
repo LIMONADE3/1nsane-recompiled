@@ -1080,11 +1080,15 @@ static int copy_square(uint32_t v)      /* a 16.16 map coordinate's grid column 
     return (int)((((int32_t)v >> 24) + 128) & 255) >> 4;
 }
 
-/* an object the game is drawing (0x4185d0): kept in the list if it can have copies */
+/* an object the game is drawing (0x4185d0): kept in the list if it can have copies. Not one that
+   can move (+0x61, its physics kind: 0 or 0xff none, as 0x485270 tests): the list keeps it for the
+   race, and a loose fence or sign that broke was taken away while still listed (network races with
+   net_objects = loose: the copies drew a freed object and the game crashed) */
 static void copy_add(uint32_t obj)
 {
+    uint8_t kind = R8(obj + 0x61);
     if (ncopy >= COPY_OBJS || R32(obj + OBJ_FLAGS) & (0x2000u | 0x100u | 1u | 8u) || R32(obj + 0x98) ||
-        !R32(obj + OBJ_TYPE))
+        !R32(obj + OBJ_TYPE) || (kind && kind != 0xff))
         return;
     for (uint32_t h = (obj * 0x9e3779b1u) >> 17, n = 0; n < 2 * COPY_OBJS; n++, h = (h + 1) & (2 * COPY_OBJS - 1)) {
         if (copy_set[h] == obj)
