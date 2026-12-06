@@ -865,10 +865,10 @@ static char *patch_menu(const char *in)
                                      "\ttext \"$MV_ENH_NETAI_I3\"\r\n"};
     }
     char *out = apply_edits(in, e, ne, "the menu script");
-    if (ne > 6) { /* three lines longer: the lobby's list up by 30 */
-        out = subst_block(out, "block menu hostmenu2", "pos 37 -72", "pos 37 -102");
-        out = subst_block(out, "block menu hostmenu2", "pos 100 -72", "pos 100 -102");
-        out = subst_block(out, "block menu hostmenu2", "pos 200 -72", "pos 200 -102");
+    if (ne > 6) { /* three lines longer: the lobby's info panel up by 23 (a line is about 7) */
+        out = subst_block(out, "block text hostmenuinfo", "pos 25 55", "pos 25 32");
+        out = subst_block(out, "block text hostmenuinfo", "pos 100 55", "pos 100 32");
+        out = subst_block(out, "block text hostmenuinfo", "pos 200 55", "pos 200 32");
     }
     /* VIDEO OPTIONS, a line longer: up by 10 (the menu, its panel, its settings' column), the panel
        taller */
