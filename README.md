@@ -42,14 +42,14 @@ Options > Enhanced Options; the ones that can change mid-race are in the pause m
 ## Getting it
 
 - **Players (Linux):** download the AppImage from
-  [Releases](https://github.com/AntAir267/1nsane-recompiled/releases), make it executable and open
+  [Releases](https://github.com/LIMONADE3/1nsane-recompiled/releases), make it executable and open
   it. It holds everything needed but the game (the translator, a compiler and the runtime): it
   asks for your GOG copy (the GOG installer, or the folder it installed), checks it, builds the game
   on your computer once (about a minute), and plays it; after that it opens straight into the game.
   It needs 64-bit Linux from 2020 or later (glibc 2.31), a graphics driver with Vulkan 1.3, and
   about 1.5 GB free; the intro videos play when ffmpeg is installed. `tools/release/linux.sh` makes it.
 - **Players (Windows):** download the zip from
-  [Releases](https://github.com/AntAir267/1nsane-recompiled/releases), unzip it anywhere and open
+  [Releases](https://github.com/LIMONADE3/1nsane-recompiled/releases), unzip it anywhere and open
   `1nsane-recompiled.exe` in its folder; it does the same as the Linux one. It needs 64-bit
   Windows 10 or 11, a graphics driver with Vulkan 1.3, and about 2 GB free. The program isn't
   signed, so Windows may warn about it first (More info, then Run anyway).
