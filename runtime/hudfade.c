@@ -29,6 +29,33 @@ static void read_options(void)
     menu_fps = atoi(option_str("menu_fps", "60"));
 }
 
+/* INSANE_HUD_FADE_LOG=1: once a second, the panel fade's calls, the steps let through and their
+   size, the colour and the flash count */
+static void fade_log(int stepped, uint32_t step)
+{
+    static int on = -1;
+    static unsigned calls, steps, last_step;
+    static double since;
+    if (on < 0)
+        on = getenv("INSANE_HUD_FADE_LOG") && atoi(getenv("INSANE_HUD_FADE_LOG"));
+    if (!on)
+        return;
+    calls++;
+    if (stepped) {
+        steps++;
+        last_step = step;
+    }
+    double t = now_ms();
+    if (since <= 0)
+        since = t;
+    if (t - since >= 1000) {
+        LOG(LOG_ALWAYS, "hudfade: %u calls, %u steps (last 0x%x) in %.0f ms; hud_fps %d, colour %08x, flashes left %u",
+            calls, steps, last_step, t - since, hud_fps, R32(PANEL_COLOUR), R32(0x1b84d6cu));
+        calls = steps = 0;
+        since = t;
+    }
+}
+
 static int fade_hook(CPU *c)
 {
     static double tick;                 /* the time of the last step */
@@ -36,22 +63,29 @@ static int fade_hook(CPU *c)
         return 0;
     if (hud_fps < 0)
         read_options();
+    if (hud_fps <= 0) {
+        fade_log(1, R32(c->esp + 12));
+        return 0;
+    }
     if (hud_fps <= 0)
         return 0;
     double t = now_ms(), period = 1000.0 / hud_fps;
     if (tick <= 0 || t - tick > 250) {  /* the first, or after a pause: one step now */
         tick = t;
         W32(c->esp + 12, (uint32_t)(R32(c->esp + 12) * 60.0 / hud_fps + 0.5));
+        fade_log(1, R32(c->esp + 12));
         return 0;
     }
     int n = (int)((t - tick) / period);
     if (n <= 0) {                       /* not yet: the colour stays as it is this frame */
+        fade_log(0, 0);
         c->ret = R32(c->esp);           /* return at once (cdecl: the caller takes its arguments) */
         c->esp += 4;
         return 1;
     }
     tick += n * period;
     W32(c->esp + 12, (uint32_t)(R32(c->esp + 12) * 60.0 * n / hud_fps + 0.5));
+    fade_log(1, R32(c->esp + 12));
     return 0;
 }
 
