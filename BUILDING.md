@@ -67,6 +67,7 @@ ever read, never run.
 For changes to the runtime: `tools/lockstep.py` runs the translated game beside the original
 code (`make build/1nsane_ref`, with Unicorn: `.venv/bin/pip install unicorn`) and compares their
 memory frame by frame;
-`make check` runs the function-level check. Both use `--test`, which turns the new options off. They
+`make check` runs the function-level check; `tests/net/run.sh` plays a host and two clients of the
+network play (runtime/dplay.c) through over UDP on this computer, some datagrams thrown away. Both use `--test`, which turns the new options off. They
 have been run on Linux; on Windows Unicorn is MSYS2's `mingw-w64-ucrt-x86_64-python-unicorn` (pass
 `UNICORN=` its site-packages folder).

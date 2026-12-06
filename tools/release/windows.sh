@@ -73,7 +73,7 @@ rm -rf build/obj build/1nsane.exe       # (from scratch: make doesn't see change
 AS=third_party/antistatic/runtime         # (AntiStatic, the shared toolkit: its runtime and translator)
 COMMON="-std=gnu11 -g -fno-strict-aliasing -fno-omit-frame-pointer -Iruntime -I$AS/win32 -I$AS/d3d7 -I$AS/cpu -Igen -I$R/inc"
 SYSLIBS="-liconv -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi \
-         -lcfgmgr32 -lshell32 -lpsapi -ldbghelp -ldinput8 -lz -lpthread"
+         -lcfgmgr32 -lshell32 -lpsapi -ldbghelp -ldinput8 -lws2_32 -lz -lpthread"
 LIBS="-static $R/lib/libSDL3.a -L$R/lib -lfreetype $SYSLIBS -lvulkan-1 -lc++ -Wl,--stack,8388608 -mwindows"
 [ -f "$DLSS/include/nvsdk_ngx_vk.h" ] && LIBS="$LIBS $DLSS/lib/Windows_x86_64/x64/nvsdk_ngx_d.lib"
 PATH="$R/bin:$PATH" make JOBS="$JOBS" CC="$Z cc -target $T" CXX="$Z c++ -target $T -I$R/inc" SDL3="$R" \

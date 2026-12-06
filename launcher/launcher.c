@@ -540,7 +540,7 @@ static int build_game(void)
     largv[k++] = "-lgdi32", largv[k++] = "-lwinmm", largv[k++] = "-limm32", largv[k++] = "-lole32",
     largv[k++] = "-loleaut32", largv[k++] = "-lversion", largv[k++] = "-luuid", largv[k++] = "-ladvapi32",
     largv[k++] = "-lsetupapi", largv[k++] = "-lcfgmgr32", largv[k++] = "-lshell32", largv[k++] = "-lpsapi",
-    largv[k++] = "-ldbghelp", largv[k++] = "-ldinput8", largv[k++] = "-lpthread",
+    largv[k++] = "-ldbghelp", largv[k++] = "-ldinput8", largv[k++] = "-lws2_32", largv[k++] = "-lpthread",
     largv[k++] = "-static", largv[k++] = "-Wl,--stack,8388608", largv[k++] = "-mwindows";
 #else
     largv[k++] = "-L", largv[k++] = stubs;

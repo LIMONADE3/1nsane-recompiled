@@ -35,6 +35,9 @@ Options > Enhanced Options; the ones that can change mid-race are in the pause m
   resolution
 - Skip the intro videos with any controller button, or turn them off
 - The game's cheats as switches (Enhanced Options > Cheats)
+- Network play (MULTI PLAYER): DirectPlay, which the game plays over, stood in for over UDP, so
+  copies of this port host and join each other on a LAN or over the internet (see
+  [Network play](#network-play))
 
 ## Getting it
 
@@ -65,6 +68,18 @@ Only these two computers so far:
   (RADV). Played at 2560x1440. The Linux AppImage has been tested here only.
 - **Windows:** desktop PC: AMD Ryzen 7 5800X3D, NVIDIA GeForce RTX 4070 (driver 617.14), 4K HDR
   display; Windows 11 Pro 25H2 (build 26200). The Windows download has been tested here only.
+
+## Network play
+
+MULTI PLAYER offers one connection, Internet TCP/IP Connection. To host, pick it and start a
+session: the host's computer takes UDP port 2345 (the game's own); `last-run.log` names its
+address on the LAN.
+To join, either leave the address empty and pick the session from the list (computers on the same
+LAN find each other), or type the host's address (a name or an IP, `host:port` for another port).
+Over the internet the host's router must forward UDP port 2345 to the host's computer; Windows
+may ask once whether the game may use the network. Every player needs this port: the original
+game on Windows doesn't connect to it. `INSANE_NET_PORT` sets another port for everyone's copy;
+`INSANE_NET_LOG=1` logs the network's traffic in `last-run.log`.
 
 ## Layout
 

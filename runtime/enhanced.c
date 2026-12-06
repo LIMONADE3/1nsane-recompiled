@@ -1006,10 +1006,11 @@ static int hook_open(CPU *c)
 }
 
 /* MA_WHEEL_TO_2 (0x47cd50): the main menu's wheel turned to MULTI PLAYER. The game's own turns
-   it there only with network connection types to offer (0x1ca6ba0, DirectPlay's count, none
-   here): else it skips that stop, from SINGLE PLAYER's to OPTIONS' and back, while the highlight
-   does not, so the wheel was a stop off past MULTI PLAYER (Ant: "the menu wheel doesn't spin
-   with the options properly"). Ours turns it there always, as the game does with one. */
+   it there only with network connection types to offer (0x1ca6ba0, DirectPlay's count: none
+   before dplay.c, which offers one): else it skips that stop, from SINGLE PLAYER's to OPTIONS'
+   and back, while the highlight does not, so the wheel was a stop off past MULTI PLAYER (Ant:
+   "the menu wheel doesn't spin with the options properly"). Ours turns it there always, as the
+   game does with one (so it stays right should the network not start). */
 METHOD(wheel_to_multi, 0)
 {
     W32(MENU_WHEEL, 1);

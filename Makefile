@@ -46,7 +46,7 @@ SDL3 = /ucrt64
 CFLAGS_RT += -I$(AS_RT)/win -include $(AS_RT)/win/compat.h
 LDFLAGS = -static $(SDL3)/lib/libSDL3.a -lm -liconv -luser32 -lgdi32 -lwinmm -limm32 \
           -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lcfgmgr32 -lshell32 -lpsapi -ldbghelp \
-          -ldinput8 -lz -lpthread $(SDL3)/lib/libvulkan-1.dll.a -Wl,--stack,8388608 -mwindows
+          -ldinput8 -lws2_32 -lz -lpthread $(SDL3)/lib/libvulkan-1.dll.a -Wl,--stack,8388608 -mwindows
 AS_OBJ += build/obj/as_platform.o build/obj/rt_platform_win_res.o
 # the helper programs and their DLLs beside the program, from MSYS2 (so it runs without MSYS2's shell):
 # fan content's archives (libarchive, 7-Zip) and the intro videos (ffmpeg)
@@ -77,6 +77,11 @@ build/obj/gen_%.o: gen/%.c gen/funcs.h $(wildcard $(AS_RT)/cpu/*.h) runtime/port
 
 build/obj/rt_%.o: runtime/%.c runtime/*.h $(AS_H) gen/funcs.h | build/obj
 	$(CC) $(CFLAGS_RT) -c $< -o $@
+
+# the sockets of the network play (dplay.c): the system's socket headers only, without the
+# runtime's (on Windows, Winsock 2 without compat.h's stand-ins in front of it)
+build/obj/rt_netsock.o: runtime/netsock.c runtime/netsock.h | build/obj
+	$(CC) $(CFLAGS_COMMON) -O2 -Wall -Wextra -c $< -o $@
 
 build/obj/as_%.o: %.c runtime/port.h $(AS_H) gen/funcs.h | build/obj
 	$(CC) $(CFLAGS_RT) -c $< -o $@
