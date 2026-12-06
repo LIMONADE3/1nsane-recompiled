@@ -75,6 +75,7 @@ static int humans = -1;                 /* the server's player count before the 
 static int ai_slot[MAX_CARS], ai_count;  /* the slots they got */
 static uint32_t buf;                    /* program memory: a message being built */
 static int (*prev_link_pool)(CPU *c);
+static int (*prev_game_start)(CPU *c);
 static int sending_ai;                  /* state_send_hook's own calls of 0x440530 */
 
 #define ALOG(...) do { if (netlog) LOG(LOG_ALWAYS, "netai: " __VA_ARGS__); } while (0)
@@ -226,6 +227,17 @@ static int link_pool_hook(CPU *c)
     return prev_link_pool ? prev_link_pool(c) : 0;
 }
 
+/* 0x46cd00: this computer's race begins (all its cars known, nothing of the race set up yet) */
+static int client_game_start_hook(CPU *c)
+{
+    if (R32(SRV_RUNNING)) {
+        int n = make_ai();
+        if (n)
+            ALOG("race start: %d car%s driven by the AI here", n, n == 1 ? "" : "s");
+    }
+    return prev_game_start ? prev_game_start(c) : 0;
+}
+
 /* 0x440530: this computer's car's state to the server; on the host the AI cars' too */
 static int state_send_hook(CPU *c)
 {
@@ -279,13 +291,17 @@ void netai_init(void)
     hook_net_game_start = game_start_hook;
     hook_net_game_stop = game_stop_hook;
     hook_net_state_send = state_send_hook;
+    prev_game_start = hook_game_start;  /* enhanced.c's */
+    hook_game_start = client_game_start_hook;
     prev_link_pool = hook_link_pool;    /* opponents.c's, if any */
     hook_link_pool = link_pool_hook;
     if (want)
         LOG(LOG_ALWAYS, "netai: network races this computer hosts get %d AI car%s", want, want == 1 ? "" : "s");
 }
 
-/* dplay.c's INSANE_NET_LOG=2 watch: the race's cars, "slot:type/id" */
+/* dplay.c's INSANE_NET_LOG=2 watch: the race's cars, "slot:type/id", and for each AI car of
+   this computer's, where it is (its physics record +0x30, 16.16), whether that is live (+0x61) and
+   the controls the AI gave it (0x155d308: 8 bytes a car) */
 void netai_watch(char *out, size_t size)
 {
     size_t o = 0;
@@ -294,4 +310,16 @@ void netai_watch(char *out, size_t size)
     for (int s = 0; s < n && s < 16 && o + 24 < size; s++)
         o += (size_t)snprintf(out + o, size - o, "%s%d:%u/%x", s ? " " : "", s, R32(part(s) + PART_TYPE),
                               R32(part(s) + PART_ID));
+    for (int s = 0; s < n && s < 16 && o + 120 < size; s++) {
+        if (!is_ai_id(R32(part(s) + PART_ID)))
+            continue;
+        uint32_t ph = R32(part(s) + 0xb8), ctl = 0x155d308u + 8u * (uint32_t)s;
+        if (!ph) {
+            o += (size_t)snprintf(out + o, size - o, " | %d: no physics", s);
+            continue;
+        }
+        o += (size_t)snprintf(out + o, size - o, " | %d: at %d,%d,%d live %u controls %08x %08x", s,
+                              (int32_t)R32(ph + 0x30) >> 16, (int32_t)R32(ph + 0x34) >> 16,
+                              (int32_t)R32(ph + 0x38) >> 16, R8(ph + 0x61), R32(ctl), R32(ctl + 4));
+    }
 }
