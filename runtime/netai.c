@@ -352,6 +352,39 @@ static int relay_queue_hook(CPU *c)
     return 0;
 }
 
+/* 0x455100(slot, checkpoint): a car passes a checkpoint. In a network race each computer reports
+   only its own player's car (message 0x13, sub-type 7, to the server, which tells everyone with a
+   0x53): for every other car it does nothing, since the car's own computer reports it. The AI cars'
+   own computer is the host's, and it reports nothing for them, so they never got a checkpoint or a
+   lap on anyone's scoreboard. The host reports them here, as it does its own car. */
+#define LAP_COUNTER     0x1b85980u
+#define F_CLIENT_SEND   0x483dd0u        /* (length, message) */
+static int checkpoint_hook(CPU *c)
+{
+    uint32_t slot = ARG(0), cp = ARG(1);
+    static uint32_t buf;
+    if (!ai_count || !R32(SRV_RUNNING) || !R32(0x155d438u) || R32(0x4ce054u) != 1)
+        return 0;
+    int mine = 0;
+    for (int k = 0; k < ai_count; k++)
+        if (ai_slot[k] == (int)slot)
+            mine = 1;
+    if (!mine)
+        return 0;
+    if (!buf)
+        buf = galloc(32);
+    for (int i = 0; i < 0x11; i++)
+        W8(buf + (uint32_t)i, 0);
+    W8(buf, 0x13);
+    W8(buf + 0xd, 7);
+    W8(buf + 0xe, (uint8_t)slot);
+    W8(buf + 0xf, (uint8_t)cp);
+    W8(buf + 0x10, R8(LAP_COUNTER));
+    guest_call(c, F_CLIENT_SEND, 2, 0x11u, buf);
+    ALOG("AI car in slot %u passed checkpoint %u", slot, cp);
+    return 0;
+}
+
 /* 0x4a21a0(object, last, 0): a car's physics step: counted per car for INSANE_NET_LOG */
 
 static int car_physics_hook(CPU *c)
@@ -385,6 +418,7 @@ void netai_init(void)
     hook_net_cars_step = cars_step_hook;
     hook_net_car_physics = car_physics_hook;
     hook_net_relay_queue = relay_queue_hook;
+    hook_net_checkpoint = checkpoint_hook;
     prev_game_start = hook_game_start;  /* enhanced.c's */
     hook_game_start = client_game_start_hook;
     prev_link_pool = hook_link_pool;    /* opponents.c's, if any */

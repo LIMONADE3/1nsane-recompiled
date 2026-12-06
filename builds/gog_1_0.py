@@ -173,6 +173,7 @@ HOOKS = {
     0x4425f0: 'net_cars_step',
     0x4a21a0: 'net_car_physics',
     0x48f340: 'net_relay_queue',
+    0x455100: 'net_checkpoint',
     0x44ea50: 'drivers_load',
     0x47a200: 'model_next',
     0x47a250: 'model_prev',
