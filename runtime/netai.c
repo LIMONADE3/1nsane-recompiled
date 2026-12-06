@@ -486,8 +486,20 @@ static int net_message_hook(CPU *c)
     static const struct { uint32_t base, stride; } moved[] = {
         {PART_TABLE, PART_SIZE}, {AI_DATA, AI_DATA_SIZE}, {0x1bf40a0u, 0x3b0u}};
     unsigned fixed = 0;
+    /* (and the AI's path searches, 0x43c510: four jobs of 0x204fc bytes at 0x14bc0b0, +0 the car's
+       slot, +0xd0 nonzero while in use, pointers into its AI data: a car's search under way when the
+       leaver went would have been finished for the car after it, and the car left without a path) */
+#define PATH_JOBS       0x14bc0b0u
+#define PATH_JOB_SIZE   0x204fcu
+    for (int j = 0; j < 4; j++) {
+        uint32_t job = PATH_JOBS + PATH_JOB_SIZE * (uint32_t)j;
+        int32_t v = (int32_t)R32(job);
+        if (R32(job + 0xd0) && v > s && v < n0)
+            W32(job, (uint32_t)(v - 1));
+    }
     struct { uint32_t from, size; } scan[] = {
-        {PART_TABLE, PART_SIZE * (uint32_t)n1}, {AI_DATA, AI_DATA_SIZE * (uint32_t)n1}, {0x157e498u, 4}};
+        {PART_TABLE, PART_SIZE * (uint32_t)n1}, {AI_DATA, AI_DATA_SIZE * (uint32_t)n1}, {0x157e498u, 4},
+        {PATH_JOBS, PATH_JOB_SIZE * 4}};
     for (unsigned a = 0; a < sizeof scan / sizeof *scan; a++)
         for (uint32_t at = scan[a].from; at < scan[a].from + scan[a].size; at += 4) {
             uint32_t v = R32(at);

@@ -975,9 +975,20 @@ static void watch(DP *d, double t)
          R32(0x21c70a4), R32(0x1548da0), R32(0x1ca5f68), (int)R32(0x155d38c), (int)R32(0x155d3a8),
          R32(0x21c6b08), (int)R32(0x15548d8), (int)R32(0x154a9bc), R32(0x1c3f0b0), R32(0x1c3f168),
          R32(0x1c454f8), R32(0x1c54d04), R32(0x155d438), R32(0x1554548));
-    char cars[3000];
+    char cars[8000];
     netai_watch(cars, sizeof cars);
-    NLOG("watch: cars %s (this computer's: slot %d)", cars, (int)R32(0x4c502c));
+    /* (a log line holds 4 KB: the cars in parts, cut where one's details start) */
+    const char *at = cars;
+    while (strlen(at) > 3500) {
+        const char *cut = at + 3500;
+        while (cut > at && strncmp(cut, " | ", 3))
+            cut--;
+        if (cut == at)
+            break;
+        NLOG("watch: cars %.*s ...", (int)(cut - at), at);
+        at = cut;
+    }
+    NLOG("watch: cars %s (this computer's: slot %d)", at, (int)R32(0x4c502c));
 }
 
 static void *net_thread(void *arg)
