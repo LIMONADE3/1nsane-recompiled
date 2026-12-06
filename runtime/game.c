@@ -87,7 +87,6 @@ const char *port_option_help(const char *key)
         {"net_ai", "net_ai: 0 to 15 (AI cars added to the network races this computer hosts, up to 16 cars with the people; set in the lobby's game options too)"},
         {"net_ai_difficulty", "net_ai_difficulty: novice, intermediate, advanced, expert or insane (how well the network races' AI cars drive)"},
         {"net_ai_class", "net_ai_class: free (any class), class (the class of the host's car) or same (the host's own car)"},
-        {"menu_fps", "menu_fps: 60 (the frame rate the menus are held to, outside a race, so they run at their own pace on a fast screen; 0 leaves it to frame_limit)"},
         {NULL, NULL}};
     for (int h = 0; help[h][0]; h++)
         if (!strcasecmp(help[h][0], key))
