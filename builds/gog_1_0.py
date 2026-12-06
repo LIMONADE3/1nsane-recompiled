@@ -94,6 +94,7 @@ HOOKS = {
     0x465b60: 'race_view',      # a race frame's 3D view (race_frame, and network races' frame inline in game_start)
     0x465870: 'race_view_end',  # after a race frame's HUD (network races: game_start's frame, before its pause menu)
     0x4759b0: 'menu_draw',      # draws a menu's objects
+    0x44d340: 'hud_fade',       # (colour, target, step): the checkpoint panel's flash fading back (hudfade.c)
     0x474cc0: 'menu_anim',      # moves a menu's objects in/out (and draws them)
     # mods (mods.c): start-up, which lists the car and map folders into its stack frame; the
     # championship file, read once the lists are complete and before the car classes are

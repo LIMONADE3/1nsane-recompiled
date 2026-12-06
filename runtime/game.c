@@ -21,6 +21,7 @@ void fancars_init(void);
 void smoke_init(void);
 void taa_init(void);
 void hudwatch_init(void);
+void hudfade_init(void);
 void opponents_init(void);
 void enhanced_init(void);
 void opponents_menus_init(void);
@@ -62,6 +63,7 @@ void game_init(void)
     prompts_init();                     /* after the Enhanced options: adds to their file and menu hooks */
     camera_init();                      /* Enhanced START CAMERA */
     netai_init();                       /* AI cars in network races: after opponents.c (chains to its scene hook) */
+    hudfade_init();                     /* the checkpoint panel's flash at hud_fps */
     hudwatch_init();                    /* (a diagnostic, INSANE_HUD_WATCH=1): last, around the HUD hooks */
 }
 
@@ -88,6 +90,8 @@ const char *port_option_help(const char *key)
         {"net_ai_difficulty", "net_ai_difficulty: novice, intermediate, advanced, expert or insane (how well the network races' AI cars drive)"},
         {"net_ai_class", "net_ai_class: free (any class), class (the class of the host's car) or same (the host's own car)"},
         {"net_objects", "net_objects: loose (fences, signs and other movable objects can be knocked over in network races; each computer moves its own) or fixed (the original game: they stand like walls)"},
+        {"hud_fps", "hud_fps: 30 (how many times a second the race HUD's checkpoint panel flash steps, at its 60 fps pace whatever the frame rate; 0: once a drawn frame, as the original)"},
+        {"menu_fps", "menu_fps: 60 (the frame rate the menus are held to outside a race, so they run at their own pace on a fast screen; 0 leaves it to frame_limit)"},
         {NULL, NULL}};
     for (int h = 0; help[h][0]; h++)
         if (!strcasecmp(help[h][0], key))

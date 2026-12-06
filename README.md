@@ -87,6 +87,10 @@ they drive and what they drive; the host's computer drives them.
 Fences, signs and other movable objects can be knocked over in network races (`net_objects = loose`,
 the default); each computer moves its own, so they can lie differently on each screen.
 `net_objects = fixed` keeps the original game's network behaviour, where they stand like walls.
+
+On fast screens: the menus are held to `menu_fps` (60) outside a race, and the race HUD's checkpoint
+panel flashes at its 60 fps pace, stepped `hud_fps` (30) times a second; 0 for either gives the
+original's one step a drawn frame.
 `INSANE_NET_LOG=1` logs the network's traffic in `last-run.log`; `INSANE_NET_LOG=2` adds each
 message's first bytes and, every 2 seconds, the game's own race-sync state.
 
