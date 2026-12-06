@@ -463,6 +463,10 @@ static int net_message_hook(CPU *c)
     }
     memset(gptr(AI_DATA + AI_DATA_SIZE * (uint32_t)(n0 - 1)), 0, AI_DATA_SIZE);
     memset(gptr(0x155d308u + CONTROLS_SIZE * (uint32_t)(n0 - 1)), 0, CONTROLS_SIZE);
+    /* the AI routine (0x4447d0) finds a car's AI by its record's +0x2c (its slot when it was added,
+       0x45c180), which moved with the record; other AI code goes by the slot: they agree again */
+    for (int k = 0; k < n1; k++)
+        W32(part(k) + 0x2c, (uint32_t)k);
     /* the slots an AI keeps: +0x88c the car it goes after (0x444380 picks it), +0x8dc the flag carrier
        (the flag modes): after the leaver one less, the leaver itself none (-1) */
     static const uint32_t refs[] = {0x88c, 0x8dc};
@@ -614,6 +618,20 @@ static int cars_step_hook(CPU *c)
    pointer, +0xc, is 0) and the pump's run of the server's own messages (0x48eab0) reads the first byte
    of it: a crash on the way back to the lobby. Entries like that are taken out first (0x48dc40(entry,
    the one before it) unlinks and frees one). */
+/* 0x48eab0(entry): the pump runs one of the server's own messages. An entry can lose its message
+   during the pump itself (sending to a player who left mid-race): 0x48eab0 read its first byte and
+   crashed after the race. Skipped (the pump takes the entry out after the call). */
+static int server_own_hook(CPU *c)
+{
+    uint32_t e = ARG(0);
+    if (e && R32(e + 0xc))
+        return 0;
+    ALOG("queue: an entry without a message skipped (%x)", e);
+    c->ret = R32(c->esp);
+    c->esp += 4;
+    return 1;
+}
+
 static int queue_pump_hook(CPU *c)
 {
     uint32_t prev = 0, n = R32(0x21c985cu);
@@ -838,6 +856,7 @@ void netai_init(void)
     hook_net_game_stop = game_stop_hook;
     hook_net_player_remove = player_remove_hook;
     hook_net_message = net_message_hook;
+    hook_net_server_own = server_own_hook;
     hook_cfg_read = cfg_read_hook;
     hook_net_state_send = state_send_hook;
     hook_net_cars_step = cars_step_hook;

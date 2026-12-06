@@ -175,6 +175,7 @@ HOOKS = {
     0x48d810: 'net_game_stop',
     0x48c610: 'cfg_read',        # (path): reads a .cfg file (the level's objtypes.cfg among them, from 0x45d2e8)
     0x48dfd0: 'net_player_remove',
+    0x48eab0: 'net_server_own', # (entry): the queue pump runs one of the server's own messages
     0x46ad30: 'net_message',   # (message, ...): a client takes in a server message (0x42: a player left)  # (slot): a player out of the server's list, the later ones move up
     0x440530: 'net_state_send',
     0x4425f0: 'net_cars_step',
