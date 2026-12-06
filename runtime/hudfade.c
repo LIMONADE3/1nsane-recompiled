@@ -13,6 +13,7 @@
    race's own flag. */
 #include <stdint.h>
 #include <stdlib.h>
+#include <strings.h>
 #include "runtime.h"
 #include "funcs.h"
 #include "options.h"
@@ -89,9 +90,37 @@ static int fade_hook(CPU *c)
     return 0;
 }
 
+/* The panel flashes three times when the arrow's target changes, "changed" being any move of the
+   position it points at (0x4615d2: against 0x1bf22b8..c0, the last one): pointing at the flag
+   carrier's car in capture the flag, it moved every frame and the panel never stopped flashing.
+   The arrow calls 0x480710 just before that check, its target's position at esi: when that is the
+   flag carrier's car, the last position is made the current one, so the panel stays steady.
+   hud_flag_flash = on: the original's flashing. */
+#define FLAG_HOLDER 0x4c7f30u
+#define LAST_TARGET 0x1bf22b8u
+static int arrow_target_hook(CPU *c)
+{
+    static int on = -1;
+    if (on < 0)
+        on = strcasecmp(option_str("hud_flag_flash", "off"), "on") == 0;
+    int32_t h = (int32_t)R32(FLAG_HOLDER);
+    if (on || h < 0 || h >= 16 || !c->esi)
+        return 0;
+    uint32_t obj = R32(0x1c4d8d0u + 0x4d8u * (uint32_t)h + 0xb8u);
+    if (!obj)
+        return 0;
+    uint32_t t = c->esi, p = obj + 0x30;
+    if (t != p && (R32(t) != R32(p) || R32(t + 4) != R32(p + 4) || R32(t + 8) != R32(p + 8)))
+        return 0;
+    for (int a = 0; a < 3; a++)
+        W32(LAST_TARGET + 4u * (uint32_t)a, R32(t + 4u * (uint32_t)a));
+    return 0;
+}
+
 void hudfade_init(void)
 {
     hook_hud_fade = fade_hook;
+    hook_arrow_target = arrow_target_hook;
 }
 
 double port_frame_limit_ms(double ms)

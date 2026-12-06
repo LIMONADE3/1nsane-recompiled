@@ -91,6 +91,8 @@ the default); each computer moves its own, so they can lie differently on each s
 On fast screens: the menus are held to `menu_fps` (60) outside a race, and the race HUD's checkpoint
 panel flashes at its 60 fps pace, stepped `hud_fps` (30) times a second; 0 for either gives the
 original's one step a drawn frame.
+The panel no longer flashes non-stop while the arrow points at the flag carrier (`hud_flag_flash = on`
+gives the original's flashing back).
 `INSANE_NET_LOG=1` logs the network's traffic in `last-run.log`; `INSANE_NET_LOG=2` adds each
 message's first bytes and, every 2 seconds, the game's own race-sync state.
 
