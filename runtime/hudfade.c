@@ -19,6 +19,10 @@ static int fade_hook(CPU *c)
         dt = 50;
     uint32_t step = R32(c->esp + 12), scaled = (uint32_t)(step * dt * 60 / 1000.0 + 0.5);
     W32(c->esp + 12, scaled ? scaled : 1);
+    static unsigned calls;
+    if (calls++ % 300 == 0)
+        LOG(LOG_ALWAYS, "hudfade: panel fade call %u, %.1f ms since the last, step %u -> %u", calls, dt, step,
+            scaled ? scaled : 1);
     return 0;
 }
 
