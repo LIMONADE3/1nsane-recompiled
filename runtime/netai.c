@@ -215,7 +215,28 @@ static int game_stop_hook(CPU *c)
         for (int k = ai_count - 1; k >= 0; k--) {
             if (cl)
                 W32(cl, AI_ID + 0xffu);
+            uint32_t rec = SRV_PLAYER + SRV_PLAYER_SIZE * (uint32_t)ai_slot[k];
+            uint32_t flag = rec + 0x9c, kind = rec + 0x98, cidx = rec + 0x94;
+            ALOG("AI leaving: slot %d notified %u client %d players %u", ai_slot[k], R32(flag), (int)R32(cidx),
+                 R32(SRV_PLAYERS));
+            uint32_t kb = R8(kind);
+            W32(flag, 0);
             guest_call(c, F_PLAYER_LEAVES, 3, (uint32_t)ai_slot[k], 0u, 0u);
+            if (R32(flag) != 1) {
+                /* the game's queue turned it down: send the 0x42 by hand */
+                if (!buf)
+                    buf = galloc(1024);
+                for (int i = 0; i < 0x19; i++)
+                    W8(buf + (uint32_t)i, 0);
+                W8(buf, 0x42);
+                W32(buf + 0xe, AI_ID + 0xffu);
+                W8(buf + 0x12, (uint8_t)kb);
+                W8(buf + 0x13, (uint8_t)ai_slot[k]);
+                for (int j = 0; j < (int)R32(SRV_CLIENTS); j++)
+                    if (j != hc)
+                        guest_call(c, F_RAW_SEND, 4, R32(SRV_CLIENT + SRV_CLIENT_SIZE * (uint32_t)j), 0x19u, buf, 0u);
+                ALOG("AI leaving: slot %d sent by hand", ai_slot[k]);
+            }
             if (cl)
                 W32(cl, dpid);
             guest_call(c, F_PLAYER_REMOVE, 1, (uint32_t)ai_slot[k]);
