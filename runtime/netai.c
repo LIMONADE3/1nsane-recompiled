@@ -221,8 +221,9 @@ static int host_client(void)
    while the model and texture caches are empty, as the race loads) */
 void netai_refresh(void)
 {
-    const char *e = getenv("INSANE_NET_AI");
-    want = atoi(e ? e : option_str("net_ai", "0"));
+    /* the lobby's AI CARS line sets the option and wins; the environment is the default without one */
+    const char *e = getenv("INSANE_NET_AI"), *o = option_str("net_ai", NULL);
+    want = atoi(o ? o : e ? e : "0");
     if (want < 0)
         want = 0;
     if (want > MAX_CARS - 1)

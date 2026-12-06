@@ -865,6 +865,11 @@ static char *patch_menu(const char *in)
                                      "\ttext \"$MV_ENH_NETAI_I3\"\r\n"};
     }
     char *out = apply_edits(in, e, ne, "the menu script");
+    if (ne > 6) { /* three lines longer: the lobby's list up by 30 */
+        out = subst_block(out, "block menu hostmenu2", "pos 37 -72", "pos 37 -102");
+        out = subst_block(out, "block menu hostmenu2", "pos 100 -72", "pos 100 -102");
+        out = subst_block(out, "block menu hostmenu2", "pos 200 -72", "pos 200 -102");
+    }
     /* VIDEO OPTIONS, a line longer: up by 10 (the menu, its panel, its settings' column), the panel
        taller */
     static const char *const up[][2] = {{"pos -0 -70", "pos -0 -80"}, {"pos 100 -70", "pos 100 -80"},
