@@ -401,6 +401,40 @@ static int game_stop_hook(CPU *c)
     return 0;
 }
 
+/* 0x48dfd0(slot): a player is taken out of the server's list (a person leaving, mid-race too) and
+   the ones after it move up. With AI cars in the race their slots move with them and the people
+   are one fewer, or after the race the count didn't match and the AI cars stayed in the lobby.
+   Moving a record also sets its client's slot to the new place, and the AI cars' client is the
+   host's: the host's own slot is put back. (The AI cars' own removal after the race comes with
+   humans at -1 and is left alone.) */
+static int player_remove_hook(CPU *c)
+{
+    int s = (int)R32(c->esp + 4);
+    int track = humans >= 0 && ai_count > 0;
+    int hc = track ? host_client() : -1;
+    uint32_t cl = hc < 0 ? 0 : SRV_CLIENT + SRV_CLIENT_SIZE * (uint32_t)hc, own = cl ? R32(cl + SRVC_SLOT) : 0;
+    F_0048dfd0_orig(c);
+    if (!track)
+        return 1;
+    int hit = -1;
+    for (int k = 0; k < ai_count; k++) {
+        if (ai_slot[k] == s) hit = k;
+        else if (ai_slot[k] > s) ai_slot[k]--;
+    }
+    if (hit >= 0) {
+        for (int k = hit; k + 1 < ai_count; k++)
+            ai_slot[k] = ai_slot[k + 1];
+        ai_count--;
+    } else if (humans > 0) {
+        humans--;
+    }
+    if (cl)
+        W32(cl + SRVC_SLOT, (int)own > s ? own - 1 : own);
+    ALOG("slot %d left mid-race (%s): %d people, %d AI car%s, %u players", s, hit >= 0 ? "an AI car" : "a person",
+         humans, ai_count, ai_count == 1 ? "" : "s", R32(SRV_PLAYERS));
+    return 1;
+}
+
 /* host: the AI cars become AI cars; returns how many were changed */
 /* A car that is another computer's gets its physics object flagged 2 ("not stepped here": the game
    counts it down in +0x5c instead and moves the car only by messages). The AI cars are driven here, so
@@ -741,6 +775,7 @@ void netai_init(void)
     netlog = getenv("INSANE_NET_LOG") && atoi(getenv("INSANE_NET_LOG"));
     hook_net_game_start = game_start_hook;
     hook_net_game_stop = game_stop_hook;
+    hook_net_player_remove = player_remove_hook;
     hook_net_state_send = state_send_hook;
     hook_net_cars_step = cars_step_hook;
     hook_net_car_physics = car_physics_hook;

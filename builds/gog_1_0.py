@@ -171,6 +171,7 @@ HOOKS = {
     # (0x12; the host sends its AI cars' too)
     0x48d6c0: 'net_game_start',
     0x48d810: 'net_game_stop',
+    0x48dfd0: 'net_player_remove',  # (slot): a player out of the server's list, the later ones move up
     0x440530: 'net_state_send',
     0x4425f0: 'net_cars_step',
     0x4a21a0: 'net_car_physics',
