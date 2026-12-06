@@ -76,6 +76,7 @@
 
 static int want;                        /* AI cars asked for */
 static int netlog;
+static int stop_fix = -1;               /* the player count to put back after the stop that follows the AI leaving */
 static int humans = -1;                 /* the server's player count before the AI cars (-1: none added) */
 static int ai_slot[MAX_CARS], ai_count;  /* the slots they got */
 static uint32_t buf;                    /* program memory: a message being built */
@@ -154,6 +155,7 @@ static int host_client(void)
 /* 0x48d6c0: the server starts a race */
 static int game_start_hook(CPU *c)
 {
+    stop_fix = -1;
     ai_count = 0;
     int people = (int)R32(SRV_PLAYERS), hc = host_client();
     int n = want < MAX_CARS - people ? want : MAX_CARS - people;
@@ -223,6 +225,14 @@ static void srv_state(char *out, size_t size)
 
 static int game_stop_hook(CPU *c)
 {
+    /* the game's own end-of-race code goes on to drop the players it knew of, one by one, after the
+       first stop: with the AI cars already gone that takes the count below the real people
+       (-1 with two) and the server then ignores the joiner's ready-up. Put the count right. */
+    if (humans < 0 && stop_fix >= 0) {
+        ALOG("players %d after the race, back to %d", (int)R32(SRV_PLAYERS), stop_fix);
+        W32(SRV_PLAYERS, (uint32_t)stop_fix);
+        stop_fix = -1;
+    }
     if (humans >= 0 && (int)R32(SRV_PLAYERS) == humans + ai_count) {
         /* the 0x42 carries the DirectPlay id of the player's computer, which for an AI car is the
            host's own: its own game took that for itself being sent away and closed the session.
@@ -270,6 +280,8 @@ static int game_stop_hook(CPU *c)
         srv_state(st, sizeof st);
         ALOG("server after the race: %s", st);
     }
+    if (humans >= 0)
+        stop_fix = humans;
     humans = -1;
     ai_count = 0;
     return 0;
@@ -582,6 +594,7 @@ static int car_physics_hook(CPU *c)
 /* dplay.c: a session ends */
 void netai_session_end(void)
 {
+    stop_fix = -1;
     humans = -1;
     ai_count = 0;
 }
