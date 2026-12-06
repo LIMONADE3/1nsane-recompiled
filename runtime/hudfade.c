@@ -91,29 +91,56 @@ static int fade_hook(CPU *c)
 }
 
 /* The panel flashes three times when the arrow's target changes, "changed" being any move of the
-   position it points at (0x4615d2: against 0x1bf22b8..c0, the last one): pointing at the flag
-   carrier's car in capture the flag, it moved every frame and the panel never stopped flashing.
-   The arrow calls 0x480710 just before that check, its target's position at esi: when that is the
-   flag carrier's car, the last position is made the current one, so the panel stays steady.
+   position it points at (0x4615d2: against 0x1bf22b8..c0, the last one): pointing at something that
+   moves (the flag on its carrier's car in capture the flag) it changed every frame and the panel
+   never stopped flashing. The arrow calls 0x480710 just before that check, the pointer to its
+   target's position at esi (the player's participant record, +0x144): when that is the same
+   target as the frame before (the same pointer, moved less than 16 units), the last position is
+   made the current one, so the panel stays steady; a new target still flashes it.
    hud_flag_flash = on: the original's flashing. */
-#define FLAG_HOLDER 0x4c7f30u
 #define LAST_TARGET 0x1bf22b8u
+#define NEAR (16 << 16)
 static int arrow_target_hook(CPU *c)
 {
-    static int on = -1;
-    if (on < 0)
+    static int on = -1, logon = -1;
+    static uint32_t last_ptr;
+    static unsigned frames, held, jumps;
+    static int32_t most;
+    static double since;
+    if (on < 0) {
         on = strcasecmp(option_str("hud_flag_flash", "off"), "on") == 0;
-    int32_t h = (int32_t)R32(FLAG_HOLDER);
-    if (on || h < 0 || h >= 16 || !c->esi)
+        logon = getenv("INSANE_HUD_FADE_LOG") && atoi(getenv("INSANE_HUD_FADE_LOG"));
+    }
+    uint32_t t = c->esi;
+    if (on || !t)
         return 0;
-    uint32_t obj = R32(0x1c4d8d0u + 0x4d8u * (uint32_t)h + 0xb8u);
-    if (!obj)
-        return 0;
-    uint32_t t = c->esi, p = obj + 0x30;
-    if (t != p && (R32(t) != R32(p) || R32(t + 4) != R32(p + 4) || R32(t + 8) != R32(p + 8)))
-        return 0;
-    for (int a = 0; a < 3; a++)
-        W32(LAST_TARGET + 4u * (uint32_t)a, R32(t + 4u * (uint32_t)a));
+    int32_t moved = 0;
+    for (int a = 0; a < 3; a++) {
+        int32_t d = (int32_t)(R32(t + 4u * (uint32_t)a) - R32(LAST_TARGET + 4u * (uint32_t)a));
+        d = d < 0 ? -d : d;
+        moved = d > moved ? d : moved;
+    }
+    int same = t == last_ptr && moved < NEAR;
+    last_ptr = t;
+    if (same)
+        for (int a = 0; a < 3; a++)
+            W32(LAST_TARGET + 4u * (uint32_t)a, R32(t + 4u * (uint32_t)a));
+    if (logon) {
+        frames++;
+        held += same && moved;
+        jumps += !same;
+        most = moved > most ? moved : most;
+        double now = now_ms();
+        if (since <= 0)
+            since = now;
+        if (now - since >= 1000) {
+            LOG(LOG_ALWAYS, "hudfade: arrow target %08x: %u frames, held steady %u, new target %u, most moved %.2f units",
+                t, frames, held, jumps, most / 65536.0);
+            frames = held = jumps = 0;
+            most = 0;
+            since = now;
+        }
+    }
     return 0;
 }
 
