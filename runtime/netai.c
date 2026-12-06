@@ -435,6 +435,39 @@ static int player_remove_hook(CPU *c)
     return 1;
 }
 
+/* 0x46ad30(message, ...): a client takes in the server's message. On 0x42 (a player left) in a race,
+   0x46b2c3 moves the cars after the one leaving up a place (the participants, 0x1c4d8d0, and the
+   remote cars' records, 0x1bf40a0) but not the AI's own data: each car's AI (0x155d490, 0x2100 bytes
+   a car) and controls (0x155d308, 8 a car) stayed where they were, so on the host every AI car
+   after the leaver was driven by the AI of the car before it, and they all stopped. They move up
+   with their cars here. */
+#define AI_DATA         0x155d490u
+#define AI_DATA_SIZE    0x2100u
+#define CONTROLS_SIZE   8u
+static int net_message_hook(CPU *c)
+{
+    uint32_t m = ARG(0);
+    if (!m || R8(m) != 0x42 || !R32(SRV_RUNNING) || !R32(0x21c70a4u)) {
+        F_0046ad30_orig(c);
+        return 1;
+    }
+    int n0 = (int)R32(PART_COUNT), s = R8(m + 0x13);
+    F_0046ad30_orig(c);
+    int n1 = (int)R32(PART_COUNT);
+    if (n1 != n0 - 1 || s < 0 || s >= n0 || n0 > 16)
+        return 1;
+    for (int k = s; k + 1 < n0; k++) {
+        memmove(gptr(AI_DATA + AI_DATA_SIZE * (uint32_t)k), gptr(AI_DATA + AI_DATA_SIZE * (uint32_t)(k + 1)), AI_DATA_SIZE);
+        memmove(gptr(0x155d308u + CONTROLS_SIZE * (uint32_t)k), gptr(0x155d308u + CONTROLS_SIZE * (uint32_t)(k + 1)),
+                CONTROLS_SIZE);
+    }
+    memset(gptr(AI_DATA + AI_DATA_SIZE * (uint32_t)(n0 - 1)), 0, AI_DATA_SIZE);
+    memset(gptr(0x155d308u + CONTROLS_SIZE * (uint32_t)(n0 - 1)), 0, CONTROLS_SIZE);
+    ALOG("slot %d left mid-race: the AI of the %d car%s after it moved up with them", s, n0 - 1 - s,
+         n0 - 1 - s == 1 ? "" : "s");
+    return 1;
+}
+
 /* host: the AI cars become AI cars; returns how many were changed */
 /* A car that is another computer's gets its physics object flagged 2 ("not stepped here": the game
    counts it down in +0x5c instead and moves the car only by messages). The AI cars are driven here, so
@@ -792,6 +825,7 @@ void netai_init(void)
     hook_net_game_start = game_start_hook;
     hook_net_game_stop = game_stop_hook;
     hook_net_player_remove = player_remove_hook;
+    hook_net_message = net_message_hook;
     hook_cfg_read = cfg_read_hook;
     hook_net_state_send = state_send_hook;
     hook_net_cars_step = cars_step_hook;
