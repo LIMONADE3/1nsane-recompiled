@@ -207,8 +207,17 @@ static int game_start_hook(CPU *c)
 static int game_stop_hook(CPU *c)
 {
     if (humans >= 0 && (int)R32(SRV_PLAYERS) == humans + ai_count) {
+        /* the 0x42 carries the DirectPlay id of the player's computer, which for an AI car is the
+           host's own: its own game took that for itself being sent away and closed the session.
+           The message goes out with an id that is nobody's. */
+        int hc = host_client();
+        uint32_t cl = hc < 0 ? 0 : SRV_CLIENT + SRV_CLIENT_SIZE * (uint32_t)hc, dpid = cl ? R32(cl) : 0;
         for (int k = ai_count - 1; k >= 0; k--) {
+            if (cl)
+                W32(cl, AI_ID + 0xffu);
             guest_call(c, F_PLAYER_LEAVES, 3, (uint32_t)ai_slot[k], 0u, 0u);
+            if (cl)
+                W32(cl, dpid);
             guest_call(c, F_PLAYER_REMOVE, 1, (uint32_t)ai_slot[k]);
         }
         ALOG("the race is over: the AI cars left, %u players", R32(SRV_PLAYERS));
