@@ -198,15 +198,25 @@ static int game_start_hook(CPU *c)
     return 0;
 }
 
-/* 0x48d810: the server's race ends */
+/* 0x48d810: the server's race ends and everyone is back in the lobby. The AI cars were added as
+   players, so the others' lobbies would still list them (and the next race would count them): each
+   leaves as a player does, the last first since the ones after it move up: 0x48dd60(slot, 0, 0)
+   tells everyone with a 0x42, 0x48dfd0(slot) takes it out of the server's list. */
+#define F_PLAYER_LEAVES 0x48dd60u
+#define F_PLAYER_REMOVE 0x48dfd0u
 static int game_stop_hook(CPU *c)
 {
-    (void)c;
     if (humans >= 0 && (int)R32(SRV_PLAYERS) == humans + ai_count) {
-        W32(SRV_PLAYERS, (uint32_t)humans);
-        ALOG("the race is over: %d players again", humans);
+        for (int k = ai_count - 1; k >= 0; k--) {
+            guest_call(c, F_PLAYER_LEAVES, 3, (uint32_t)ai_slot[k], 0u, 0u);
+            guest_call(c, F_PLAYER_REMOVE, 1, (uint32_t)ai_slot[k]);
+        }
+        ALOG("the race is over: the AI cars left, %u players", R32(SRV_PLAYERS));
+        if ((int)R32(SRV_PLAYERS) != humans)
+            W32(SRV_PLAYERS, (uint32_t)humans);
     }
     humans = -1;
+    ai_count = 0;
     return 0;
 }
 
