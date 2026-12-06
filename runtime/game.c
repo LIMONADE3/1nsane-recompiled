@@ -26,6 +26,7 @@ void opponents_menus_init(void);
 void classes_menus_init(void);
 void camera_init(void);
 void netai_init(void);
+void hudfade_init(void);
 
 /* The display layer, between pad_init and dsound_init as before. The fan content (mods_init) ran
    before settings_load there and the controllers' game layer (padgame_init) before ddraw_init;
@@ -60,6 +61,7 @@ void game_init(void)
     classes_menus_init();               /* CAR CLASSES REORGANIZED: after opponents.c's, before the prompts' */
     prompts_init();                     /* after the Enhanced options: adds to their file and menu hooks */
     camera_init();                      /* Enhanced START CAMERA */
+    hudfade_init();                     /* the checkpoint panel's flash by time, not frames */
     netai_init();                       /* AI cars in network races: after opponents.c (chains to its scene hook) */
 }
 
