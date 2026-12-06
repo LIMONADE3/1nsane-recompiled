@@ -484,6 +484,35 @@ static int net_message_hook(CPU *c)
     return 1;
 }
 
+/* 0x4403a0(from, to, message, length): a client's car state, left in its table of senders (0x1546dc0,
+   0x24 bytes each: +0 from, +4 to, ...) for the server's player (1). The entry is made when the client
+   takes in the 0x41 putting the server's car in its slot (0x43fb10); a player who joined during a race
+   watched it (0x73s instead) and after it got its own 0x41 but not the server's car's again: with no
+   entry its states went nowhere, the server never heard from its car and the next race never counted
+   down. The entry is made here when it is missing. */
+#define SENDERS         0x1546dc0u
+#define SENDERS_END     0x1547000u
+static int state_post_hook(CPU *c)
+{
+    uint32_t from = ARG(0), to = ARG(1), free_e = 0;
+    if (to != 1 || !from)
+        return 0;
+    for (uint32_t e = SENDERS; e < SENDERS_END; e += 0x24) {
+        if (R32(e) == from && R32(e + 4) == to)
+            return 0;
+        if (!free_e && !R32(e + 4))
+            free_e = e;
+    }
+    if (!free_e)
+        return 0;
+    for (uint32_t i = 0; i < 0x24; i += 4)
+        W32(free_e + i, 0);
+    W32(free_e, from);
+    W32(free_e + 4, to);
+    LOG(LOG_ALWAYS, "netai: car states had nowhere to go (joined during a race): sent to the server now");
+    return 0;
+}
+
 /* host: the AI cars become AI cars; returns how many were changed */
 /* A car that is another computer's gets its physics object flagged 2 ("not stepped here": the game
    counts it down in +0x5c instead and moves the car only by messages). The AI cars are driven here, so
@@ -856,6 +885,7 @@ void netai_init(void)
     hook_net_game_stop = game_stop_hook;
     hook_net_player_remove = player_remove_hook;
     hook_net_message = net_message_hook;
+    hook_net_state_post = state_post_hook;
     hook_net_server_own = server_own_hook;
     hook_cfg_read = cfg_read_hook;
     hook_net_state_send = state_send_hook;
