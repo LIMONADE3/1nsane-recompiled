@@ -287,10 +287,13 @@ static int world_hook(CPU *c)
     return 1;
 }
 
-/* 0x463000: the rear-view mirror over the race view (Video Options MIRROR), drawn after it */
+/* 0x463000: the rear-view mirror over the race view (Video Options MIRROR), drawn after it. Not in
+   a network race's frame (game_start draws it inline; widescreen.c counts it as a race frame): the
+   joiner's game crashed there drawing an object's shadow (0x419eb0 -> 0x41e680) in this view. */
+extern int ws_net_frame;
 static int mirror_hook(CPU *c)
 {
-    if (!active() || ws_race_depth <= 0)
+    if (!active() || ws_race_depth <= 0 || ws_net_frame)
         return 0;
     view(c, NULL, F_00463000_orig);
     return 1;

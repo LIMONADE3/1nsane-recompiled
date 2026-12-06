@@ -94,12 +94,12 @@ WRAP(menu_anim_hook, ws_menu_depth, F_00474cc0)
    (the world at 0x46da2b or 0x46db8f, the name labels, the dashboard and HUD, then 0x465870 at
    0x46dc4d before its pause menu). That stretch counts as a race frame too, or the names over the
    cars kept their 4:3 places (far from their cars toward the sides) and the HUD its 4:3 middle. */
-static int net_frame;
+int ws_net_frame;                       /* (shadows.c: the mirror keeps its plain view in these) */
 static int race_view_hook(CPU *c)
 {
     uint32_t ret = R32(c->esp);
-    if ((ret == 0x46da30u || ret == 0x46db94u) && !net_frame) {
-        net_frame = 1;
+    if ((ret == 0x46da30u || ret == 0x46db94u) && !ws_net_frame) {
+        ws_net_frame = 1;
         ws_race_depth++;
     }
     return 0;
@@ -107,8 +107,8 @@ static int race_view_hook(CPU *c)
 
 static int race_view_end_hook(CPU *c)
 {
-    if (net_frame && R32(c->esp) == 0x46dc52u) {
-        net_frame = 0;
+    if (ws_net_frame && R32(c->esp) == 0x46dc52u) {
+        ws_net_frame = 0;
         ws_race_depth--;
     }
     return 0;
