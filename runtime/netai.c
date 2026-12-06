@@ -206,6 +206,21 @@ static int game_start_hook(CPU *c)
 #define F_QUEUE_PUMP 0x48eca0u
 #define F_PLAYER_LEAVES 0x48dd60u
 #define F_PLAYER_REMOVE 0x48dfd0u
+/* the server's message queues, for the log: free / waiting entries, the incoming ring */
+static int srv_list_len(uint32_t head)
+{
+    int n = 0;
+    while (head && n < 1000) { n++; head = R32(head + 0x24); }
+    return n;
+}
+
+static void srv_state(char *out, size_t size)
+{
+    snprintf(out, size, "srv ring %u up %u tick %u clients %u players %u free %d queued %d | ", R32(0x21c7190u),
+             R32(0x21d693cu), R8(0x21c79bcu), R32(SRV_CLIENTS), R32(SRV_PLAYERS), srv_list_len(R32(0x21cbc64u)),
+             srv_list_len(R32(0x21c985cu)));
+}
+
 static int game_stop_hook(CPU *c)
 {
     if (humans >= 0 && (int)R32(SRV_PLAYERS) == humans + ai_count) {
@@ -249,6 +264,11 @@ static int game_stop_hook(CPU *c)
         ALOG("the race is over: the AI cars left, %u players", R32(SRV_PLAYERS));
         if ((int)R32(SRV_PLAYERS) != humans)
             W32(SRV_PLAYERS, (uint32_t)humans);
+    }
+    {
+        char st[200];
+        srv_state(st, sizeof st);
+        ALOG("server after the race: %s", st);
     }
     humans = -1;
     ai_count = 0;
@@ -597,8 +617,10 @@ void netai_init(void)
    the controls the AI gave it (0x155d308: 8 bytes a car) */
 void netai_watch(char *out, size_t size)
 {
-    size_t o = 0;
+    size_t o;
     out[0] = 0;
+    srv_state(out, size);
+    o = strlen(out);
     int n = (int)R32(PART_COUNT);
     for (int s = 0; s < n && s < 16 && o + 24 < size; s++)
         o += (size_t)snprintf(out + o, size - o, "%s%d:%u/%x", s ? " " : "", s, R32(part(s) + PART_TYPE),
