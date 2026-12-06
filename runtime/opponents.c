@@ -259,9 +259,16 @@ static void points_apply(int on);
 static void grid_log(void);
 
 /* the bigger limits are needed: asked for, or a replay of a race with more than 9 cars */
+static int net_more;            /* netai.c: network races this computer hosts may have more than 8 cars */
+
+void opponents_net_more(int on)
+{
+    net_more = on;
+}
+
 static int needed(void)
 {
-    return want > SHIPPED_MAX || (int32_t)R32(PART_COUNT) > SHIPPED_MAX + 1;
+    return want > SHIPPED_MAX || net_more || (int32_t)R32(PART_COUNT) > SHIPPED_MAX + 1;
 }
 
 /* the caches move only while they are empty */
@@ -307,8 +314,8 @@ static int link_pool_hook(CPU *c)
     caches_switch(more);
     vehicles_switch(more);
     data_apply(more);
-    roster_apply(want > SHIPPED_MAX || roster_used());
-    points_apply(want > SHIPPED_MAX);
+    roster_apply(want > SHIPPED_MAX || more || roster_used());
+    points_apply(want > SHIPPED_MAX || more);
     rc_link_limit = more ? LINK_NODES : 400;
     if (oplog)
         LOG(LOG_ALWAYS, "opponents: a race with %d cars starts (frame %lu): bigger limits %s, caches %s, vehicles %s",

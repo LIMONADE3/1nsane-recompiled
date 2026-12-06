@@ -48,6 +48,9 @@
 #define MO_WHEEL_FN     0x471450u
 
 int host_fullscreen(void);
+int netai_max_ai(void);                 /* netai.c: the most AI cars the lobby can ask for */
+int netai_lobby_host(void);             /* netai.c: this computer hosts the lobby */
+void netai_refresh(void);               /* netai.c: the options read again */
 void win_options(void);
 int registry_get_str(const char *key, const char *name, char *out, int n);
 void registry_set_str(const char *key, const char *name, const char *s);
@@ -124,13 +127,23 @@ static Setting settings[] = {
     {"MV_ENH_HEADLIGHTS", "headlights", {"off", "on", "volumetric"}, {"OFF", "ON", "VOLUMETRIC"}},
     {"MV_ENH_FONT", "font", {"original", "1nsanefont", "mirabel"}, {"ORIGINAL", "1NSANEFONT", "MIRABEL"}},  /* font.c */
     {"MV_ENH_INFO2", NULL, {0}, {0}},   /* the info line's second: the GPU */
+    /* AI cars in the network races this computer hosts (netai.c): the lobby's GAME OPTIONS lines and the
+       lobby's info lines (empty on a computer that does not host) */
+    {"MV_ENH_NETAI", NULL, {0}, {0}},   /* AI CARS: net_ai, 0 up to 16 less the people */
+    {"MV_ENH_NETAI_SKILL", "net_ai_difficulty", {"novice", "intermediate", "advanced", "expert", "insane"},
+     {"NOVICE", "INTERMEDIATE", "ADVANCED", "EXPERT", "INSANE"}},
+    {"MV_ENH_NETAI_CLASS", "net_ai_class", {"free", "class", "same"}, {"ANY CLASS", "HOST'S CLASS", "HOST'S CAR"}},
+    {"MV_ENH_NETAI_I1", NULL, {0}, {0}},
+    {"MV_ENH_NETAI_I2", NULL, {0}, {0}},
+    {"MV_ENH_NETAI_I3", NULL, {0}, {0}},
 };
-static uint32_t texts[40];              /* program-memory buffers for the shown text */
+static uint32_t texts[48];              /* program-memory buffers for the shown text */
 
 enum { S_WIDESCREEN, S_DISPLAY, S_VSYNC, S_AA, S_TEXTURES, S_RUMBLE, S_VIDEOS, S_MODS, S_LANGUAGE, S_DEPTH,
        S_RESOLUTION, S_INFO, S_PROMPTS, S_HINTS, S_C_CARS, S_C_MAPS, S_C_CHAMPS, S_C_GENERATOR, S_C_WIN, S_C_WHEELS, S_C_HEADS,
        S_C_BOXERS, S_C_GRIP, S_C_GRAVITY, S_C_SIZE, S_DRAWDIST, S_DISTFADE, S_OPPONENTS, S_SHADOWS, S_AO, S_REFL,
-       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_INFO2, NSETTINGS };
+       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_INFO2, S_NETAI, S_NETAI_SKILL, S_NETAI_CLASS, S_NETAI_I1, S_NETAI_I2, S_NETAI_I3,
+       NSETTINGS };
 
 /* ------------------------------------------------------------------ cheats */
 /* What each code sets (the handler at 0x475c01 compares the typed text with codes.cfg's list
@@ -209,7 +222,13 @@ static int current(int i)
     }
     if (i == S_DISPLAY)
         return host_fullscreen();
-    const char *v = option_str(s->key, s->values[0]);
+    if (i == S_NETAI) {
+        int n = atoi(option_str("net_ai", "0")), m = netai_max_ai();
+        return n < 0 ? 0 : n > m ? m : n;
+    }
+    if (i >= S_NETAI_I1 || !s->key)
+        return 0;
+    const char *v = option_str(s->key, i == S_NETAI_SKILL ? "intermediate" : s->values[0]);
     for (int k = 0; k < nvalues(s); k++)
         if (!strcasecmp(v, s->values[k])) return k;
     if (i == S_WIDESCREEN && strchr(v, ':')) return 2;
@@ -282,7 +301,7 @@ static void show(int i, const char *text)
     char up[128];
     int k = 0;
     for (; text[k] && k < 127; k++)
-        up[k] = i == S_INFO || i == S_INFO2 ? text[k] : (char)toupper((unsigned char)text[k]);
+        up[k] = i == S_INFO || i == S_INFO2 || i >= S_NETAI_I1 ? text[k] : (char)toupper((unsigned char)text[k]);
     up[k] = 0;
     gstrncpy(texts[i], up, 128);
 }
@@ -298,6 +317,26 @@ static uint32_t setting_text(int i)
             *gpu = 0;
         const char *first = strncmp(t, "Vulkan: ", 8) ? t : t + 8;
         show(i, i == S_INFO2 ? (gpu ? gpu + 2 : "") : first);
+    } else if (i == S_NETAI) {
+        int n = current(i);
+        char t[24];
+        snprintf(t, sizeof t, n ? "%d" : "OFF", n);
+        show(i, t);
+    } else if (i >= S_NETAI_I1) {
+        /* the lobby's info lines, the host's only (a joiner's are empty) */
+        char t[96] = "";
+        if (netai_lobby_host()) {
+            int n = current(S_NETAI);
+            if (i == S_NETAI_I1 && n)
+                snprintf(t, sizeof t, "AI cars:\t%d", n);
+            else if (i == S_NETAI_I1)
+                snprintf(t, sizeof t, "AI cars:\toff");
+            else if (i == S_NETAI_I2)
+                snprintf(t, sizeof t, "AI skill:\t%s", settings[S_NETAI_SKILL].shown[current(S_NETAI_SKILL)]);
+            else
+                snprintf(t, sizeof t, "AI class:\t%s", settings[S_NETAI_CLASS].shown[current(S_NETAI_CLASS)]);
+        }
+        show(i, t);
     } else if (i == S_RESOLUTION) {
         int r = resolution_index();
         char t[48];
@@ -338,6 +377,15 @@ static void setting_step(CPU *c, int i, int dir)
     Setting *s = &settings[i];
     if (i == S_INFO || i == S_INFO2) {
         return;
+    } else if (i >= S_NETAI_I1) {
+        return;
+    } else if (i == S_NETAI) {
+        int m = netai_max_ai(), n = current(i) + dir;
+        n = n < 0 ? m : n > m ? 0 : n;
+        char v[8];
+        snprintf(v, sizeof v, "%d", n);
+        option_set("net_ai", v);
+        netai_refresh();
     } else if (i == S_RESOLUTION) {
         resolution_step(c, dir);
     } else if (i == S_DEPTH) {
@@ -378,7 +426,7 @@ static void setting_step(CPU *c, int i, int dir)
 SLOT(0) SLOT(1) SLOT(2) SLOT(3) SLOT(4) SLOT(5) SLOT(6) SLOT(7) SLOT(8) SLOT(9) SLOT(10) SLOT(11)
 SLOT(12) SLOT(13) SLOT(14) SLOT(15) SLOT(16) SLOT(17) SLOT(18) SLOT(19) SLOT(20) SLOT(21) SLOT(22)
 SLOT(23) SLOT(24) SLOT(25) SLOT(26) SLOT(27) SLOT(28) SLOT(29) SLOT(30) SLOT(31) SLOT(32) SLOT(33) SLOT(34)
-SLOT(35) SLOT(36) SLOT(37) SLOT(38)
+SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40) SLOT(41) SLOT(42) SLOT(43) SLOT(44)
 static void (*const slot_fns[][3])(CPU *) = {
     {get_0, next_0, prev_0}, {get_1, next_1, prev_1}, {get_2, next_2, prev_2}, {get_3, next_3, prev_3},
     {get_4, next_4, prev_4}, {get_5, next_5, prev_5}, {get_6, next_6, prev_6}, {get_7, next_7, prev_7},
@@ -390,7 +438,9 @@ static void (*const slot_fns[][3])(CPU *) = {
     {get_27, next_27, prev_27}, {get_28, next_28, prev_28}, {get_29, next_29, prev_29}, {get_30, next_30, prev_30},
     {get_31, next_31, prev_31}, {get_32, next_32, prev_32}, {get_33, next_33, prev_33}, {get_34, next_34, prev_34},
     {get_35, next_35, prev_35}, {get_36, next_36, prev_36}, {get_37, next_37, prev_37},
-    {get_38, next_38, prev_38}};
+    {get_38, next_38, prev_38}, {get_39, next_39, prev_39}, {get_40, next_40, prev_40},
+    {get_41, next_41, prev_41}, {get_42, next_42, prev_42}, {get_43, next_43, prev_43},
+    {get_44, next_44, prev_44}};
 _Static_assert(sizeof slot_fns / sizeof slot_fns[0] == NSETTINGS, "one slot per setting");
 
 /* ------------------------------------------------------------------ the game's lines with our steps
@@ -790,7 +840,7 @@ static char *patch_menu(const char *in)
 {
     const char *vis_mode = find_in_block(in, "block menu videoopmenu", "/select MV_VID_VISIBILITYRANGE");
     const char *vis_text = find_in_block(in, "block menu videoopmenu", "\"$MV_VID_VISIBILITYRANGE");
-    Edit e[] = {
+    Edit e[8] = {
         {find_in_block(in, "block menu optionsmenu", "[ENTER: MA_BACK]"),
          "\tmp \"ENHANCED OPTIONS\" [ENTER: optionsmenu:out mainscr:out fomenucsik:out al10scr:in "
          "enhancedmenu:in enhancedmenu:run]\r\n"},
@@ -801,7 +851,20 @@ static char *patch_menu(const char *in)
         {block_end(in, "block menu videoopmenu"), video_info},
         {script_end(in), page},
     };
-    char *out = apply_edits(in, e, 6, "the menu script");
+    int ne = 6;
+    /* the host's lobby: AI cars, their skill and where their cars come from (GAME OPTIONS), and what
+       was chosen under the other settings on the lobby's info panel (netai.c); left out, alone, if
+       the lobby is not as expected */
+    const char *lobby_opts = find_in_block(in, "block menu hostmenu2", "mp \"BACK\"");
+    const char *lobby_info = next_line(find_in_block(in, "block text hostmenuinfo", "$MV_NET_MYADDRESS"));
+    if (lobby_opts && lobby_info) {
+        e[ne++] = (Edit){lobby_opts, "\tmp \"AI CARS\" /select MV_ENH_NETAI\r\n"
+                                     "\tmp \"AI SKILL\" /select MV_ENH_NETAI_SKILL\r\n"
+                                     "\tmp \"AI CLASS\" /select MV_ENH_NETAI_CLASS\r\n"};
+        e[ne++] = (Edit){lobby_info, "\ttext \"$MV_ENH_NETAI_I1\"\r\n\ttext \"$MV_ENH_NETAI_I2\"\r\n"
+                                     "\ttext \"$MV_ENH_NETAI_I3\"\r\n"};
+    }
+    char *out = apply_edits(in, e, ne, "the menu script");
     /* VIDEO OPTIONS, a line longer: up by 10 (the menu, its panel, its settings' column), the panel
        taller */
     static const char *const up[][2] = {{"pos -0 -70", "pos -0 -80"}, {"pos 100 -70", "pos 100 -80"},

@@ -31,9 +31,11 @@
    INSANE_NET_LOG=1 logs what is done (lines "netai: ..."). */
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "runtime.h"
 #include "options.h"
 #include "funcs.h"
+#include "opponents.h"
 
 /* the server's tables (the host only) */
 #define SRV_RUNNING     0x1ca5e78u      /* nonzero on the host: the server is up */
@@ -65,14 +67,13 @@
 #define STATE_SENT_AT   0x154a9d8u      /* 0x440530's last send (timeGetTime) */
 
 /* the game's lists */
-#define VEHICLES        0x1c0e5f8u      /* 0x40 each: +0 name, +0x18 colours, +0x1c/+0x1d locked */
 #define VEHICLE_COUNT   0x1bf7dacu
 #define DRIVERS         0x1bd95f0u      /* 0x344 each: +0 name */
 #define DRIVER_COUNT    0x1c54bb4u
 
 #define F_AI_ENABLE     0x4444f0u       /* (slot): a type 2 car's AI switched on */
 #define AI_ID           0x7a100000u     /* + the AI car's number: no DirectPlay id is like it */
-#define MAX_CARS        8               /* people and AI cars in a race */
+#define MAX_CARS        16              /* people and AI cars in a race */
 
 static int want;                        /* AI cars asked for */
 static int netlog;
@@ -90,15 +91,78 @@ static uint32_t phys_steps[16];           /* 0x4a21a0 calls per car */
 static uint32_t part(int s) { return PART_TABLE + (uint32_t)s * PART_SIZE; }
 static int is_ai_id(uint32_t id) { return (id & 0xffffff00u) == AI_ID; }
 
-static int pick_vehicle(void)
+/* the car list (relocated when fan content has made it longer): 0x40 bytes a car, +0x20 its file
+   name, +0x30 its class letter, +0x38 its paint jobs, +0x3c locked, +0x3d not available */
+#define CAR_SIZE        0x40u
+#define CAR_FILE        0x20u
+#define CAR_LETTER      0x30u
+#define CAR_PAINTS      0x38u
+#define CAR_LOCKED      0x3cu
+#define CAR_UNAVAILABLE 0x3du
+#define SKILL_VALUES    0x4c5fe0u       /* the five difficulties' skill, 0 to 99 */
+#define SKILL           0x1c3f27cu      /* the AI's skill */
+#define SKILL_DEFAULT   1               /* INTERMEDIATE, the game's own default */
+
+enum { AI_FREE, AI_CLASS, AI_SAME };
+static uint8_t used_car[4096];          /* cars an AI already has in this race */
+
+static int ai_class_mode(void)
 {
-    int n = (int)R32(VEHICLE_COUNT), ok[256], k = 0;
-    for (int v = 0; v < n && v < 256; v++) {
-        uint32_t e = VEHICLES + 0x40u * (uint32_t)v;
-        if (!R8(e + 0x1c) && !R8(e + 0x1d) && (int32_t)R32(e + 0x18) > 0 && R8(e))
-            ok[k++] = v;
+    const char *v = option_str("net_ai_class", "free");
+    return !strcasecmp(v, "same") ? AI_SAME : !strcasecmp(v, "class") ? AI_CLASS : AI_FREE;
+}
+
+static int ai_skill_level(void)
+{
+    const char *v = option_str("net_ai_difficulty", "intermediate");
+    static const char *const names[] = {"novice", "intermediate", "advanced", "expert", "insane"};
+    for (int k = 0; k < 5; k++)
+        if (!strcasecmp(v, names[k]))
+            return k;
+    return SKILL_DEFAULT;
+}
+
+/* the AI's skill for the race (the game sets it from the single-player difficulty) */
+static void apply_skill(void)
+{
+    W32(SKILL, R32(SKILL_VALUES + 4u * (uint32_t)ai_skill_level()));
+}
+
+/* an AI car's car, by the host's own: "same" the host's car, "class" another of its class, "free"
+   any (not the stock cars and the like, which no class holds). A car no other AI has while there
+   are such. -1: none */
+static int pick_vehicle(const char *host_car)
+{
+    int n = (int)R32(VEHICLE_COUNT), mine = -1;
+    if (n > 4096)
+        n = 4096;
+    for (int v = 0; v < n && host_car; v++)
+        if (!strcmp((const char *)gptr(reloc_cars + CAR_SIZE * (uint32_t)v + CAR_FILE), host_car)) {
+            mine = v;
+            break;
+        }
+    int mode = ai_class_mode();
+    uint8_t letter = mine >= 0 ? (uint8_t)R8(reloc_cars + CAR_SIZE * (uint32_t)mine + CAR_LETTER) : 0;
+    if (mode == AI_CLASS && (letter == 'o' || !letter))
+        mode = AI_SAME;                 /* a stock car has no class to draw from */
+    if (mode == AI_SAME && mine >= 0)
+        return mine;
+    int ok[4096], fresh[4096], k = 0, f = 0;
+    for (int v = 0; v < n; v++) {
+        uint32_t e = reloc_cars + CAR_SIZE * (uint32_t)v;
+        uint8_t l = (uint8_t)R8(e + CAR_LETTER);
+        if (R8(e + CAR_LOCKED) || R8(e + CAR_UNAVAILABLE) || (int32_t)R32(e + CAR_PAINTS) <= 0 || !R8(e + CAR_FILE))
+            continue;
+        if (mode == AI_CLASS ? l != letter : (l == 'o' || l == 'z' || !l))
+            continue;
+        ok[k++] = v;
+        if (!used_car[v])
+            fresh[f++] = v;
     }
-    return k ? ok[rand() % k] : -1;
+    int v = f ? fresh[rand() % f] : k ? ok[rand() % k] : mine;
+    if (v >= 0 && v < 4096)
+        used_car[v] = 1;
+    return v;
 }
 
 /* a blob as 0x48e7b0 writes them: name, driver, flags, car, colour, 32 bytes of set-up */
@@ -123,13 +187,13 @@ static uint32_t ai_blob(CPU *c, int k, uint32_t dst)
         name[--l] = 0;
     if (!name[0] || strlen(name) >= 24)
         snprintf(name, sizeof name, "CPU %d", k + 1);
-    int v = pick_vehicle();
+    int v = pick_vehicle(car);
     const char *vname = car;
     uint8_t colour = rest[0];
     if (v >= 0) {
-        uint32_t e = VEHICLES + 0x40u * (uint32_t)v;
-        vname = (const char *)gptr(e);
-        colour = (uint8_t)(rand() % (int)R32(e + 0x18));
+        uint32_t e = reloc_cars + CAR_SIZE * (uint32_t)v;
+        vname = (const char *)gptr(e + CAR_FILE);
+        colour = (uint8_t)(rand() % (int)R32(e + CAR_PAINTS));
     }
     uint8_t *o = (uint8_t *)gptr(dst);
     size_t n = 0;
@@ -152,15 +216,44 @@ static int host_client(void)
     return -1;
 }
 
+/* the options: the number of AI cars (the lobby's AI CARS line, or INSANE_NET_AI), read when a race
+   starts; with so many cars the bigger tables of opponents.c must be ready before it does (they move
+   while the model and texture caches are empty, as the race loads) */
+void netai_refresh(void)
+{
+    const char *e = getenv("INSANE_NET_AI");
+    want = atoi(e ? e : option_str("net_ai", "0"));
+    if (want < 0)
+        want = 0;
+    if (want > MAX_CARS - 1)
+        want = MAX_CARS - 1;
+    opponents_net_more(want >= 7);
+}
+
+/* the lobby's AI CARS line: the most the host can ask for with the people who are in */
+int netai_max_ai(void)
+{
+    int m = MAX_CARS - (int)R32(SRV_PLAYERS);
+    return m < 0 ? 0 : m > MAX_CARS - 1 ? MAX_CARS - 1 : m;
+}
+
+/* this computer hosts a session: the lobby shows the AI lines */
+int netai_lobby_host(void)
+{
+    return R32(SRV_RUNNING) != 0;
+}
+
 /* 0x48d6c0: the server starts a race */
 static int game_start_hook(CPU *c)
 {
     stop_fix = -1;
+    netai_refresh();
     if (humans >= 0 && ai_count > 0 && (int)R32(SRV_PLAYERS) == humans + ai_count) {
         ALOG("restart: %d AI car%s already in the session", ai_count, ai_count == 1 ? "" : "s");
         return 0;
     }
     ai_count = 0;
+    memset(used_car, 0, sizeof used_car);
     int people = (int)R32(SRV_PLAYERS), hc = host_client();
     int n = want < MAX_CARS - people ? want : MAX_CARS - people;
     if (n <= 0 || hc < 0 || !R32(SRV_RUNNING)) {
@@ -337,6 +430,8 @@ static int make_ai(CPU *c)
             n++;
         }
     unfreeze();
+    if (n)
+        apply_skill();
     return n;
 }
 
@@ -354,6 +449,7 @@ static int link_pool_hook(CPU *c)
 /* 0x46cd00: this computer's race begins (all its cars known, nothing of the race set up yet) */
 static int client_game_start_hook(CPU *c)
 {
+    opponents_net_more((int)R32(PART_COUNT) > 9 || want >= 7);
     if (R32(SRV_RUNNING)) {
         int n = make_ai(c);
         if (n)
@@ -621,10 +717,7 @@ void netai_session_end(void)
 
 void netai_init(void)
 {
-    const char *e = getenv("INSANE_NET_AI");
-    want = atoi(e ? e : option_str("net_ai", "0"));
-    if (want < 0) want = 0;
-    if (want > MAX_CARS - 1) want = MAX_CARS - 1;
+    netai_refresh();
     netlog = getenv("INSANE_NET_LOG") && atoi(getenv("INSANE_NET_LOG"));
     hook_net_game_start = game_start_hook;
     hook_net_game_stop = game_stop_hook;

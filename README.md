@@ -80,7 +80,10 @@ Over the internet the host's router must forward UDP port 2345 to the host's com
 may ask once whether the game may use the network. Every player needs this port: the original
 game on Windows doesn't connect to it. `INSANE_NET_PORT` sets another port for everyone's copy;
 AI cars in network races (being tested): `net_ai = N` in options.txt (or `INSANE_NET_AI=N`) makes
-the races you host get N computer-driven cars, up to 8 cars in all; the host's computer drives them.
+the races you host get N computer-driven cars, up to 16 cars with the people (the host's lobby game
+options have AI CARS, AI SKILL and AI CLASS lines too); `net_ai_difficulty` (novice, intermediate, advanced,
+expert, insane) and `net_ai_class` (`free`, `class` = the host car's class, `same` = the host's car) set how
+they drive and what they drive; the host's computer drives them.
 `INSANE_NET_LOG=1` logs the network's traffic in `last-run.log`; `INSANE_NET_LOG=2` adds each
 message's first bytes and, every 2 seconds, the game's own race-sync state.
 
