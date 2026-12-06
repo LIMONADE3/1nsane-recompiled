@@ -156,6 +156,10 @@ static int host_client(void)
 static int game_start_hook(CPU *c)
 {
     stop_fix = -1;
+    if (humans >= 0 && ai_count > 0 && (int)R32(SRV_PLAYERS) == humans + ai_count) {
+        ALOG("restart: %d AI car%s already in the session", ai_count, ai_count == 1 ? "" : "s");
+        return 0;
+    }
     ai_count = 0;
     int people = (int)R32(SRV_PLAYERS), hc = host_client();
     int n = want < MAX_CARS - people ? want : MAX_CARS - people;
@@ -232,6 +236,13 @@ static int game_stop_hook(CPU *c)
         ALOG("players %d after the race, back to %d", (int)R32(SRV_PLAYERS), stop_fix);
         W32(SRV_PLAYERS, (uint32_t)stop_fix);
         stop_fix = -1;
+    }
+    /* a restart (the server's own stop-then-start, called from 0x48eaf4) goes on with the same people
+       and the same cars: keep the AI cars in the session, the game does not set a race up again
+       with different ones */
+    if (R32(c->esp) == 0x48eaf9u && humans >= 0 && ai_count > 0) {
+        ALOG("restart: the %d AI car%s stay", ai_count, ai_count == 1 ? "" : "s");
+        return 0;
     }
     if (humans >= 0 && (int)R32(SRV_PLAYERS) == humans + ai_count) {
         /* removing the cars can stop the server inside this call, which comes back here: take what
