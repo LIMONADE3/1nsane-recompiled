@@ -430,6 +430,122 @@ static int checkpoint_hook(CPU *c)
     return 0;
 }
 
+/* Capture the flag. In a network race each computer reports only its own player's car to the server
+   (message 0x13 to the server, which checks it against its record of who holds the flag and tells
+   everyone with a 0x53): 0x454dd0(car) a car touched the flag, 0x454e90(car) a car hit the one that
+   carries it (a steal), 0x4548e0(carrier, position) the carrier lost it, and 0x457db0 each frame, for
+   the carrier reaching the base (the capture, which scores). All four do nothing for a car that is not
+   this computer's player's. The AI cars' computer is the host's, which reports nothing for them, so
+   they could neither pick up the flag, nor steal it, nor score. The host reports them here as it does
+   its own car, with the same messages. */
+#define FLAG_HOLDER     0x4c7f30u       /* slot of the car that has it, -1 none */
+#define FLAG_COUNTER    0x1bf7f5cu      /* the server ignores a message with the wrong one */
+#define FLAG_CARRIER    0x1c54d74u      /* physics object of the car that has it */
+#define FLAG_PREV       0x1c54d78u      /* of the car that had it last */
+#define FLAG_COOLDOWN   0x1bb6a54u      /* frames before it can be taken or stolen again */
+#define FLAG_BASE       0x1bc74d8u      /* where it is taken to: x at +0, z at +8, 16.16 */
+
+static int net_host_race(void)
+{
+    return ai_count && R32(SRV_RUNNING) && R32(0x155d438u) && R32(0x4ce054u) == 1;
+}
+
+static int is_ai_slot(int slot)
+{
+    for (int k = 0; k < ai_count; k++)
+        if (ai_slot[k] == slot)
+            return 1;
+    return 0;
+}
+
+static int ai_slot_of_object(uint32_t obj)
+{
+    for (int s = 0; obj && s < (int)R32(PART_COUNT) && s < 16; s++)
+        if (R32(part(s) + PART_OBJECT) == obj && is_ai_slot(s))
+            return s;
+    return -1;
+}
+
+static uint32_t flag_message(int sub, int a, int b)
+{
+    static uint32_t buf;
+    if (!buf)
+        buf = galloc(64);
+    for (int i = 0; i < 0x20; i++)
+        W8(buf + (uint32_t)i, 0);
+    W8(buf, 0x13);
+    W8(buf + 0xd, (uint8_t)sub);
+    W8(buf + 0xe, (uint8_t)a);
+    W8(buf + 0xf, (uint8_t)b);
+    return buf;
+}
+
+static int flag_take_hook(CPU *c)       /* 0x454dd0(car) */
+{
+    uint32_t obj = ARG(0);
+    int s;
+    if (!net_host_race() || (s = ai_slot_of_object(obj)) < 0)
+        return 0;
+    if ((int)R32(FLAG_HOLDER) == s || ((R32(FLAG_PREV) == obj) && (int32_t)R32(FLAG_COOLDOWN) > 0))
+        return 0;
+    uint32_t m = flag_message(4, (uint8_t)R32(FLAG_HOLDER), s);
+    W8(m + 0x10, R8(FLAG_COUNTER));
+    guest_call(c, F_CLIENT_SEND, 2, 0x11u, m);
+    ALOG("AI car in slot %d takes the flag (it was %d's)", s, (int)R32(FLAG_HOLDER));
+    return 0;
+}
+
+static int flag_steal_hook(CPU *c)      /* 0x454e90(car) */
+{
+    uint32_t obj = ARG(0);
+    int s;
+    if (!net_host_race() || (s = ai_slot_of_object(obj)) < 0 || (int32_t)R32(FLAG_COOLDOWN) > 0)
+        return 0;
+    if ((int)R32(FLAG_HOLDER) == s)
+        return 0;
+    uint32_t m = flag_message(4, (uint8_t)R32(FLAG_HOLDER), s);
+    W8(m + 0x10, R8(FLAG_COUNTER));
+    guest_call(c, F_CLIENT_SEND, 2, 0x11u, m);
+    ALOG("AI car in slot %d steals the flag from %d", s, (int)R32(FLAG_HOLDER));
+    return 0;
+}
+
+static int flag_drop_hook(CPU *c)       /* 0x4548e0(carrier, position) */
+{
+    uint32_t obj = ARG(0), pos = ARG(1);
+    int h = (int)R32(FLAG_HOLDER);
+    if (!net_host_race() || h < 0 || !pos || R32(FLAG_CARRIER) != obj || !is_ai_slot(h))
+        return 0;
+    uint32_t m = flag_message(5, (uint8_t)h, R8(FLAG_COUNTER));
+    W32(m + 0x10, R32(pos));
+    W32(m + 0x14, R32(pos + 8));
+    guest_call(c, F_CLIENT_SEND, 2, 0x18u, m);
+    ALOG("AI car in slot %d drops the flag", h);
+    return 0;
+}
+
+static int flag_return_hook(CPU *c)     /* 0x457db0(): each frame */
+{
+    static int reported = -1;
+    int h = (int)R32(FLAG_HOLDER);
+    if (!net_host_race() || h < 0 || h >= (int)R32(PART_COUNT) || !is_ai_slot(h))
+        return 0;
+    uint32_t obj = R32(part(h) + PART_OBJECT);
+    if (!obj)
+        return 0;
+    int32_t dx = ((int32_t)(R32(obj + 0x30) - R32(FLAG_BASE))) >> 16;
+    int32_t dz = ((int32_t)(R32(obj + 0x38) - R32(FLAG_BASE + 8))) >> 16;
+    if (dx * dx + dz * dz > 0x100000)
+        return 0;
+    uint32_t m = flag_message(6, h, R8(FLAG_COUNTER));
+    guest_call(c, F_CLIENT_SEND, 2, 0x10u, m);
+    if (reported != (int)R8(FLAG_COUNTER)) {
+        reported = (int)R8(FLAG_COUNTER);
+        ALOG("AI car in slot %d brings the flag to its base", h);
+    }
+    return 0;
+}
+
 /* 0x4a21a0(object, last, 0): a car's physics step: counted per car for INSANE_NET_LOG */
 
 static int car_physics_hook(CPU *c)
@@ -464,6 +580,10 @@ void netai_init(void)
     hook_net_car_physics = car_physics_hook;
     hook_net_relay_queue = relay_queue_hook;
     hook_net_checkpoint = checkpoint_hook;
+    hook_net_flag_take = flag_take_hook;
+    hook_net_flag_steal = flag_steal_hook;
+    hook_net_flag_drop = flag_drop_hook;
+    hook_net_flag_return = flag_return_hook;
     prev_game_start = hook_game_start;  /* enhanced.c's */
     hook_game_start = client_game_start_hook;
     prev_link_pool = hook_link_pool;    /* opponents.c's, if any */
