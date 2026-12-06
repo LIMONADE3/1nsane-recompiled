@@ -329,20 +329,24 @@ static int cars_step_hook(CPU *c)
     return 0;
 }
 
-/* 0x48f340(owner, to, message, length): the server keeps one state message (0x52) waiting for
-   each pair of the car owner's computer and the one it goes to, a newer one replacing it, and
-   sends the oldest when the connection is free (0x48f170). The AI cars all have the host's
-   computer as their owner, so each replaced the one before and only the last AI car's state ever
-   reached the others: each gets an owner of its own here (an id no computer has). */
+/* 0x48f340(owner, to, message, length): the server keeps one state message (0x52) waiting for each
+   pair of the car owner's computer and the one it goes to (the pairs are made when a computer joins),
+   a newer one replacing the one before, and sends the oldest when the connection is free (0x48f170).
+   The AI cars all have the host's computer as their owner, so each replaced the one before and the
+   joiners never got more than the host's own car. An AI car's message is sent here at once instead,
+   as the server sends to its own computer (0x4846d0(to, length, message, 0)), and the queue is given
+   a "to" it has no pair for, so that it does nothing. */
+#define F_RAW_SEND      0x4846d0u
 static int relay_queue_hook(CPU *c)
 {
-    uint32_t msg = ARG(2);
-    if (!ai_count || !msg || R8(msg) != 0x52)
+    uint32_t to = ARG(1), msg = ARG(2), len = ARG(3);
+    if (!ai_count || !msg || R8(msg) != 0x52 || len > 200)
         return 0;
     int slot = R8(msg + 1);
     for (int k = 0; k < ai_count; k++)
         if (ai_slot[k] == slot) {
-            W32(c->esp + 4, AI_ID + 0x80u + (uint32_t)slot);
+            guest_call(c, F_RAW_SEND, 4, to, len, msg, 0);
+            W32(c->esp + 8, 0xfffffff0u);
             break;
         }
     return 0;
