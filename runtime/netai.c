@@ -531,6 +531,25 @@ static int cars_step_hook(CPU *c)
    as the server sends to its own computer (0x4846d0(to, length, message, 0)), and the queue is given
    a "to" it has no pair for, so that it does nothing. */
 #define F_RAW_SEND      0x4846d0u
+/* 0x48eca0(now): the server's queue pump. After a race some entry waits with no message (its data
+   pointer, +0xc, is 0) and the pump's run of the server's own messages (0x48eab0) reads the first byte
+   of it: a crash on the way back to the lobby. Entries like that are taken out first (0x48dc40(entry,
+   the one before it) unlinks and frees one). */
+static int queue_pump_hook(CPU *c)
+{
+    uint32_t prev = 0, n = R32(0x21c985cu);
+    for (int guard = 0; n && guard < 64; guard++) {
+        uint32_t next = R32(n + 0x24);
+        if (!R32(n + 0xc)) {
+            ALOG("queue: an entry without a message (%x, to %x) taken out", n, R32(n + 0x14));
+            guest_call(c, 0x48dc40u, 2, n, prev);
+        } else
+            prev = n;
+        n = next;
+    }
+    return 0;
+}
+
 static int relay_queue_hook(CPU *c)
 {
     uint32_t to = ARG(1), msg = ARG(2), len = ARG(3);
@@ -726,6 +745,7 @@ void netai_init(void)
     hook_net_cars_step = cars_step_hook;
     hook_net_car_physics = car_physics_hook;
     hook_net_relay_queue = relay_queue_hook;
+    hook_net_queue_pump = queue_pump_hook;
     hook_net_checkpoint = checkpoint_hook;
     hook_net_flag_take = flag_take_hook;
     hook_net_flag_steal = flag_steal_hook;
