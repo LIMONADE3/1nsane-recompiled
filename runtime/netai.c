@@ -69,6 +69,7 @@
 #define DRIVERS         0x1bd95f0u      /* 0x344 each: +0 name */
 #define DRIVER_COUNT    0x1c54bb4u
 
+#define F_AI_ENABLE     0x4444f0u       /* (slot): a type 2 car's AI switched on */
 #define AI_ID           0x7a100000u     /* + the AI car's number: no DirectPlay id is like it */
 #define MAX_CARS        8               /* people and AI cars in a race */
 
@@ -208,12 +209,15 @@ static int game_stop_hook(CPU *c)
 }
 
 /* host: the AI cars become AI cars; returns how many were changed */
-static int make_ai(void)
+static int make_ai(CPU *c)
 {
     int n = 0;
     for (int s = 0; s < (int)R32(PART_COUNT) && s < 16; s++)
         if (is_ai_id(R32(part(s) + PART_ID)) && R32(part(s) + PART_TYPE) == 4) {
             W32(part(s) + PART_TYPE, 2);
+            /* the race's AI set-up (0x444540) did this for the cars that were AI then: it switches
+               the car's AI on (0x155d494 + slot * 0x2100 = 1); without it the AI gives no controls */
+            guest_call(c, F_AI_ENABLE, 1, (uint32_t)s);
             n++;
         }
     return n;
@@ -223,7 +227,7 @@ static int make_ai(void)
 static int link_pool_hook(CPU *c)
 {
     if (R32(SRV_RUNNING)) {
-        int n = make_ai();
+        int n = make_ai(c);
         if (n)
             ALOG("%d car%s driven by the AI here", n, n == 1 ? "" : "s");
     }
@@ -234,7 +238,7 @@ static int link_pool_hook(CPU *c)
 static int client_game_start_hook(CPU *c)
 {
     if (R32(SRV_RUNNING)) {
-        int n = make_ai();
+        int n = make_ai(c);
         if (n)
             ALOG("race start: %d car%s driven by the AI here", n, n == 1 ? "" : "s");
     }
@@ -250,7 +254,7 @@ static int state_send_hook(CPU *c)
     F_00440530_orig(c);
     if (!R32(SRV_RUNNING) || !ai_count || R32(STATE_SENT_AT) == before)
         return 1;
-    int late = make_ai();
+    int late = make_ai(c);
     if (late)
         ALOG("%d car%s made AI late (in the race)", late, late == 1 ? "" : "s");
     int hc = host_client();
@@ -362,7 +366,7 @@ void netai_watch(char *out, size_t size)
     for (int s = 0; s < n && s < 16 && o + 24 < size; s++)
         o += (size_t)snprintf(out + o, size - o, "%s%d:%u/%x", s ? " " : "", s, R32(part(s) + PART_TYPE),
                               R32(part(s) + PART_ID));
-    for (int s = 0; s < n && s < 16 && o + 120 < size; s++) {
+    for (int s = 0; s < n && s < 16 && o + 260 < size; s++) {
         if (!is_ai_id(R32(part(s) + PART_ID)))
             continue;
         uint32_t ph = R32(part(s) + 0xb8), ctl = 0x155d308u + 8u * (uint32_t)s;
@@ -370,8 +374,12 @@ void netai_watch(char *out, size_t size)
             o += (size_t)snprintf(out + o, size - o, " | %d: no physics", s);
             continue;
         }
-        o += (size_t)snprintf(out + o, size - o, " | %d: at %d,%d,%d live %u controls %08x %08x", s,
+        o += (size_t)snprintf(out + o, size - o, " | %d: at %d,%d,%d live %u controls %08x %08x ai[+4 %u, +44 %d, +20f0 %d, +878 %d, +87c %u, +8a0 %d] target %x mode %u", s,
                               (int32_t)R32(ph + 0x30) >> 16, (int32_t)R32(ph + 0x34) >> 16,
-                              (int32_t)R32(ph + 0x38) >> 16, R8(ph + 0x61), R32(ctl), R32(ctl + 4));
+                              (int32_t)R32(ph + 0x38) >> 16, R8(ph + 0x61), R32(ctl), R32(ctl + 4),
+                              R32(0x155d490u + 0x2100u * (uint32_t)s + 4), (int32_t)R32(0x155d490u + 0x2100u * (uint32_t)s + 0x44),
+                              (int32_t)R32(0x155d490u + 0x2100u * (uint32_t)s + 0x20f0), (int32_t)R32(0x155d490u + 0x2100u * (uint32_t)s + 0x878),
+                              R32(0x155d490u + 0x2100u * (uint32_t)s + 0x87c), (int32_t)R32(0x155d490u + 0x2100u * (uint32_t)s + 0x8a0),
+                              R32(part(s) + 0x144), R32(0x4c7f20u));
     }
 }
