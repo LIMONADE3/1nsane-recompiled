@@ -75,6 +75,7 @@ static int humans = -1;                 /* the server's player count before the 
 static int ai_slot[MAX_CARS], ai_count;  /* the slots they got */
 static uint32_t buf;                    /* program memory: a message being built */
 static int (*prev_link_pool)(CPU *c);
+static int sending_ai;                  /* state_send_hook's own calls of 0x440530 */
 
 #define ALOG(...) do { if (netlog) LOG(LOG_ALWAYS, "netai: " __VA_ARGS__); } while (0)
 
@@ -109,9 +110,10 @@ static uint32_t ai_blob(CPU *c, int k, uint32_t dst)
     int drivers = (int)R32(DRIVER_COUNT), d = drivers > 0 ? (k + 1) % drivers : 0;
     char name[32];
     const char *dn = drivers > 0 ? (const char *)gptr(DRIVERS + 0x344u * (uint32_t)d) : "";
-    if (dn[0] && strlen(dn) < 24)
-        snprintf(name, sizeof name, "%s", dn);
-    else
+    snprintf(name, sizeof name, "%.31s", dn);
+    for (size_t l = strlen(name); l && (unsigned char)name[l - 1] <= ' '; )  /* (drivers.cfg's end their lines) */
+        name[--l] = 0;
+    if (!name[0] || strlen(name) >= 24)
         snprintf(name, sizeof name, "CPU %d", k + 1);
     int v = pick_vehicle();
     const char *vname = car;
@@ -227,6 +229,8 @@ static int link_pool_hook(CPU *c)
 /* 0x440530: this computer's car's state to the server; on the host the AI cars' too */
 static int state_send_hook(CPU *c)
 {
+    if (sending_ai)
+        return 0;                       /* one of the calls below: the function as it is */
     uint32_t before = R32(STATE_SENT_AT);
     F_00440530_orig(c);
     if (!R32(SRV_RUNNING) || !ai_count || R32(STATE_SENT_AT) == before)
@@ -246,7 +250,11 @@ static int state_send_hook(CPU *c)
         W32(LOCAL_CAR, (uint32_t)s);
         W32(STATE_SENT_AT, 0);
         W32(cl + SRVC_SLOT, (uint32_t)s);       /* the server passes it on to everyone else */
-        F_00440530_orig(c);
+        /* a call of its own (the original above has returned to this hook's caller: a second
+           F_00440530_orig would return there again) */
+        sending_ai = 1;
+        guest_call(c, 0x440530u, 0);
+        sending_ai = 0;
     }
     W32(cl + SRVC_SLOT, own);
     W32(LOCAL_CAR, local);
