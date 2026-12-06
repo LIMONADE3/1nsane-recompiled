@@ -81,6 +81,7 @@ static uint32_t buf;                    /* program memory: a message being built
 static int (*prev_link_pool)(CPU *c);
 static int (*prev_game_start)(CPU *c);
 static int sending_ai;                  /* state_send_hook's own calls of 0x440530 */
+static uint32_t phys_steps[16];           /* 0x4a21a0 calls per car */
 
 #define ALOG(...) do { if (netlog) LOG(LOG_ALWAYS, "netai: " __VA_ARGS__); } while (0)
 
@@ -328,6 +329,19 @@ static int relay_queue_hook(CPU *c)
     return 0;
 }
 
+/* 0x4a21a0(object, last, 0): a car's physics step: counted per car for INSANE_NET_LOG */
+
+static int car_physics_hook(CPU *c)
+{
+    uint32_t obj = ARG(0);
+    for (int s = 0; s < 16; s++)
+        if (obj && R32(part(s) + 0xb8) == obj && s < (int)R32(PART_COUNT)) {
+            phys_steps[s]++;
+            break;
+        }
+    return 0;
+}
+
 /* dplay.c: a session ends */
 void netai_session_end(void)
 {
@@ -346,6 +360,7 @@ void netai_init(void)
     hook_net_game_stop = game_stop_hook;
     hook_net_state_send = state_send_hook;
     hook_net_cars_step = cars_step_hook;
+    hook_net_car_physics = car_physics_hook;
     hook_net_relay_queue = relay_queue_hook;
     prev_game_start = hook_game_start;  /* enhanced.c's */
     hook_game_start = client_game_start_hook;
@@ -367,19 +382,21 @@ void netai_watch(char *out, size_t size)
         o += (size_t)snprintf(out + o, size - o, "%s%d:%u/%x", s ? " " : "", s, R32(part(s) + PART_TYPE),
                               R32(part(s) + PART_ID));
     for (int s = 0; s < n && s < 16 && o + 260 < size; s++) {
-        if (!is_ai_id(R32(part(s) + PART_ID)))
+        if (!is_ai_id(R32(part(s) + PART_ID)) && s != 0)
             continue;
         uint32_t ph = R32(part(s) + 0xb8), ctl = 0x155d308u + 8u * (uint32_t)s;
         if (!ph) {
             o += (size_t)snprintf(out + o, size - o, " | %d: no physics", s);
             continue;
         }
-        o += (size_t)snprintf(out + o, size - o, " | %d: at %d,%d,%d live %u controls %08x %08x ai[+4 %u, +44 %d, +20f0 %d, +878 %d, +87c %u, +8a0 %d] target %x mode %u", s,
+        o += (size_t)snprintf(out + o, size - o, " | %d: at %d,%d,%d live %u controls %08x %08x ai[+4 %u, +44 %d, +20f0 %d, +878 %d, +87c %u, +8a0 %d] target %x mode %u flags %x +5c %d +60 %u vel %d,%d,%d physteps %u", s,
                               (int32_t)R32(ph + 0x30) >> 16, (int32_t)R32(ph + 0x34) >> 16,
                               (int32_t)R32(ph + 0x38) >> 16, R8(ph + 0x61), R32(ctl), R32(ctl + 4),
                               R32(0x155d490u + 0x2100u * (uint32_t)s + 4), (int32_t)R32(0x155d490u + 0x2100u * (uint32_t)s + 0x44),
                               (int32_t)R32(0x155d490u + 0x2100u * (uint32_t)s + 0x20f0), (int32_t)R32(0x155d490u + 0x2100u * (uint32_t)s + 0x878),
                               R32(0x155d490u + 0x2100u * (uint32_t)s + 0x87c), (int32_t)R32(0x155d490u + 0x2100u * (uint32_t)s + 0x8a0),
-                              R32(part(s) + 0x144), R32(0x4c7f20u));
+                              R32(part(s) + 0x144), R32(0x4c7f20u),
+                              R32(ph + 0x54), (int32_t)R32(ph + 0x5c), R8(ph + 0x60), (int32_t)R32(ph + 0x3c) >> 8,
+                              (int32_t)R32(ph + 0x40) >> 8, (int32_t)R32(ph + 0x44) >> 8, phys_steps[s]);
     }
 }
