@@ -557,6 +557,96 @@ static int cars_step_hook(CPU *c)
     return 0;
 }
 
+/* The cars' positions to the 65536th of a unit. A car's state message (0x12 from its computer, 0x52
+   from the server) carries its position rounded to whole units ((x + 0x8000) >> 16 at 0x4405ce), and
+   the computers that show the car snap it to that position when it has drifted a unit away
+   (0x48a93d): a snap put it up to half a unit too high or low, and the car bounced on its springs
+   (the slight jitter up and down of the others' cars). The rest of each coordinate goes with the
+   message, after what the game reads: 0xa5 0x5a, then three int16s (x - (rounded << 16)); the server
+   passes it on with the 0x52 it makes, and the receiver adds it to the position it took in (and to
+   the speed it worked out from the rounded one). A message without them is taken as it was. */
+#define XP_SIZE 8
+static uint32_t state_len(uint32_t m)       /* the length the game gives a 0x12 / 0x52 at m */
+{
+    return 0x19u + 2u * R8(m + 0x13);
+}
+
+static int has_extra(uint32_t m)
+{
+    uint32_t e = m + state_len(m);
+    return R8(m + 0x13) <= 16 && R8(e) == 0xa5 && R8(e + 1) == 0x5a;
+}
+
+static int client_send_hook(CPU *c)     /* 0x483ad0(length, message) */
+{
+    uint32_t len = ARG(0), m = ARG(1), ret = R32(c->esp);
+    if ((ret != 0x44074au && ret != 0x4407a6u) || !m || R8(m) != 0x12 || len != state_len(m) || R8(m + 0x13) > 16)
+        return 0;
+    int s = R8(m + 1);
+    uint32_t obj = s < 16 ? R32(part((int)s) + PART_OBJECT) : 0;
+    if (!obj)
+        return 0;
+    W8(m + len, 0xa5);
+    W8(m + len + 1, 0x5a);
+    for (int a = 0; a < 3; a++) {
+        uint32_t x = R32(obj + 0x30 + 4u * (uint32_t)a), r = ((x + 0x8000u) >> 16) << 16;
+        int16_t d = (int16_t)(int32_t)(x - r);
+        W8(m + len + 2 + 2u * (uint32_t)a, (uint8_t)d);
+        W8(m + len + 3 + 2u * (uint32_t)a, (uint8_t)((uint16_t)d >> 8));
+    }
+    W32(c->esp + 4, len + XP_SIZE);
+    return 0;
+}
+
+static uint8_t relay_extra[XP_SIZE];
+static int relay_extra_on;
+static int relay_state_hook(CPU *c)     /* 0x48f420(message + 1): the server makes the 0x52 */
+{
+    uint32_t m = ARG(0) - 1;
+    relay_extra_on = has_extra(m);
+    if (relay_extra_on)
+        for (int i = 0; i < XP_SIZE; i++)
+            relay_extra[i] = R8(m + state_len(m) + (uint32_t)i);
+    F_0048f420_orig(c);
+    relay_extra_on = 0;
+    return 1;
+}
+
+static int state_apply_hook(CPU *c)     /* 0x4407c0(message + 1, ...): a car's state taken in */
+{
+    uint32_t m = ARG(0) - 1;
+    int s = R8(m + 1);
+    if (s >= 16 || !has_extra(m)) {
+        F_004407c0_orig(c);
+        return 1;
+    }
+    uint32_t rec = 0x1bf40a0u + 0x3b0u * (uint32_t)s, t = R32(m + 3);
+    uint32_t t_old = R32(rec + 0xc), had = R32(rec + 0x10), vel[3];
+    int16_t d[3];
+    for (int a = 0; a < 3; a++) {
+        uint32_t e = m + state_len(m) + 2;
+        d[a] = (int16_t)(R8(e + 2u * (uint32_t)a) | (R8(e + 1 + 2u * (uint32_t)a) << 8));
+        vel[a] = R32(rec + 0x30 + 4u * (uint32_t)a);
+    }
+    F_004407c0_orig(c);
+    if (R32(rec + 0xc) != t || t_old == t)
+        return 1;                       /* not taken (an older message) */
+    /* the speed: the game adds a quarter of (moved / r), r = max(1, time / (1000 / rate)) */
+    float r = 0;
+    if (had && t_old && t > t_old) {
+        uint32_t ru = R32(0x4d0150u);
+        r = ru ? (float)(t - t_old) / (1000.0f / (float)ru) : 1.0f;
+        if (r < 1.0f) r = 1.0f;
+    }
+    for (int a = 0; a < 3; a++) {
+        uint32_t o = 4u * (uint32_t)a;
+        W32(rec + 0x24 + o, R32(rec + 0x24 + o) + (uint32_t)(int32_t)d[a]);
+        if (r > 0 && R32(rec + 0x30 + o) != vel[a])
+            W32(rec + 0x30 + o, R32(rec + 0x30 + o) + (uint32_t)((int32_t)((float)d[a] / r) >> 2));
+    }
+    return 1;
+}
+
 /* 0x48f340(owner, to, message, length): the server keeps one state message (0x52) waiting for each
    pair of the car owner's computer and the one it goes to (the pairs are made when a computer joins),
    a newer one replacing the one before, and sends the oldest when the connection is free (0x48f170).
@@ -587,6 +677,16 @@ static int queue_pump_hook(CPU *c)
 static int relay_queue_hook(CPU *c)
 {
     uint32_t to = ARG(1), msg = ARG(2), len = ARG(3);
+    if (relay_extra_on && msg && R8(msg) == 0x52 && len == state_len(msg)) {
+        for (int i = 0; i < XP_SIZE; i++)
+            W8(msg + len + (uint32_t)i, relay_extra[i]);
+        len += XP_SIZE;
+        W32(c->esp + 16, len);
+    } else if (relay_extra_on && msg && R8(msg) == 0x52) {
+        static int told;
+        if (!told++)
+            ALOG("relay: a 0x52 of %u bytes, not the %u expected: positions go rounded", len, state_len(msg));
+    }
     if (!ai_count || !msg || R8(msg) != 0x52 || len > 200)
         return 0;
     int slot = R8(msg + 1);
@@ -793,6 +893,9 @@ void netai_init(void)
     hook_net_game_stop = game_stop_hook;
     hook_net_player_remove = player_remove_hook;
     hook_cfg_read = cfg_read_hook;
+    hook_net_client_send = client_send_hook;
+    hook_net_relay_state = relay_state_hook;
+    hook_net_state_apply = state_apply_hook;
     hook_net_state_send = state_send_hook;
     hook_net_cars_step = cars_step_hook;
     hook_net_car_physics = car_physics_hook;
