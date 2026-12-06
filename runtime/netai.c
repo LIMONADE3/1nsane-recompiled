@@ -203,6 +203,7 @@ static int game_start_hook(CPU *c)
    leaves as a player does, the last first since the ones after it move up: 0x48dd60(slot, 0, 0)
    tells everyone with a 0x42, 0x48dfd0(slot) takes it out of the server's list. */
 #define F_RAW_SEND 0x4846d0u
+#define F_QUEUE_PUMP 0x48eca0u
 #define F_PLAYER_LEAVES 0x48dd60u
 #define F_PLAYER_REMOVE 0x48dfd0u
 static int game_stop_hook(CPU *c)
@@ -242,6 +243,9 @@ static int game_stop_hook(CPU *c)
                 W32(cl, dpid);
             guest_call(c, F_PLAYER_REMOVE, 1, (uint32_t)ai_slot[k]);
         }
+        /* the messages wait in the server's queue and go out a few at a time: the server shuts down
+           right after this and the last would be lost. 0x48eca0(now) sends all that are waiting. */
+        guest_call(c, F_QUEUE_PUMP, 1, 0x7ffffff0u);
         ALOG("the race is over: the AI cars left, %u players", R32(SRV_PLAYERS));
         if ((int)R32(SRV_PLAYERS) != humans)
             W32(SRV_PLAYERS, (uint32_t)humans);
