@@ -314,6 +314,7 @@ int __wrap_ns_sendto(int s, uint32_t ip, uint16_t port, const void *data, int le
 /* netfocus.c's hook (the game's background drawing): counted here */
 static int sessions_on;
 void port_net_session(int on) { sessions_on += on ? 1 : -1; }
+void netai_watch(char *out, size_t size) { if (size) out[0] = 0; }
 
 int main(void)
 {

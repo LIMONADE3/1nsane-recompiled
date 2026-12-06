@@ -164,6 +164,12 @@ HOOKS = {
     0x4585f0: 'results_path',
     0x459de0: 'results_gates',
     # ... the drivers being read (data\drivers.cfg), the player setup's CHANGE MODEL (next, back)
+    # AI opponents in network races (netai.c): the server starting a race (before it does: the AI
+    # cars' players and their 0x41 commands), the server's race ending, a client's car state sent
+    # (0x12; the host sends its AI cars' too)
+    0x48d6c0: 'net_game_start',
+    0x48d810: 'net_game_stop',
+    0x440530: 'net_state_send',
     0x44ea50: 'drivers_load',
     0x47a200: 'model_next',
     0x47a250: 'model_prev',

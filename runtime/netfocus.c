@@ -21,12 +21,15 @@
 
 static int saved = -1;
 
+void netai_session_end(void);
+
 void port_net_session(int on)
 {
     if (on && saved < 0) {
         saved = (int)R32(GAME_NOMUTEX);
         W32(GAME_NOMUTEX, 1);
     } else if (!on && saved >= 0) {
+        netai_session_end();
         W32(GAME_NOMUTEX, (uint32_t)saved);
         saved = -1;
     }

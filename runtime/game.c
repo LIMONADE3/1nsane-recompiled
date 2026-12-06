@@ -25,6 +25,7 @@ void enhanced_init(void);
 void opponents_menus_init(void);
 void classes_menus_init(void);
 void camera_init(void);
+void netai_init(void);
 
 /* The display layer, between pad_init and dsound_init as before. The fan content (mods_init) ran
    before settings_load there and the controllers' game layer (padgame_init) before ddraw_init;
@@ -59,6 +60,7 @@ void game_init(void)
     classes_menus_init();               /* CAR CLASSES REORGANIZED: after opponents.c's, before the prompts' */
     prompts_init();                     /* after the Enhanced options: adds to their file and menu hooks */
     camera_init();                      /* Enhanced START CAMERA */
+    netai_init();                       /* AI cars in network races: after opponents.c (chains to its scene hook) */
 }
 
 /* options.txt: the comment written above each of 1NSANE's keys the first time it is saved (the
@@ -80,6 +82,7 @@ const char *port_option_help(const char *key)
                        "tracing) or volumetric (the beams seen in the air too, and in smoke and dust)"},
         {"font", "font: original (the game's picture of its letters, stretched), 1nsanefont (drawn sharp from 1nsaneFont, made "
                  "to match the game's letters) or mirabel (drawn sharp from Mirabel Gothish, which 1nsaneFont is made from)"},
+        {"net_ai", "net_ai: 0 to 7 (AI cars added to the network races this computer hosts, up to 8 cars in all)"},
         {NULL, NULL}};
     for (int h = 0; help[h][0]; h++)
         if (!strcasecmp(help[h][0], key))

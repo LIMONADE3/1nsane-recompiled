@@ -1,0 +1,289 @@
+/* AI opponents in network races (option "net_ai = 0..7", or INSANE_NET_AI): the host's game adds
+   that many computer-driven cars to each network race it starts. 1NSANE's network game has no AI
+   cars of its own; this builds them out of the pieces it has.
+
+   How a network race is played (GOG Game.exe): every computer runs the whole race. The host runs a
+   server (0x48xxxx-0x49xxxx) beside its own client; each client drives its own car (type 1 in the
+   participant table 0x1c4d8d0, records of 0x4d8) and sends its state about 7 times a second
+   (0x440530: message 0x12, the car's slot in byte 1); the server passes that on to the others as
+   0x52 (0x48f420), where the car is a type 4 participant moved by those messages. Who is in which
+   slot comes from the server's command 0x41 ("player <id> is in slot <n>", with the player's name,
+   driver, car and colour: 0x46ae72 on the clients), sent through the server's own ordered, acknowledged
+   stream (0x48db30).
+
+   The AI cars are server players of the host's own client, so the server's tables, its relay and
+   its race bookkeeping take them in as they do a player:
+   - when the server starts a race (0x48d6c0), before it runs: for each AI car, a player record
+     made as a join makes one (0x48e660 from the host player's record with another name, driver and
+     car; 0x48e890; 0x48de50 for the host's client), and command 0x41 sent to everyone for it, with
+     an id no computer has (0x7a1000xx), so every client, the host's own too, takes it as someone
+     else's car (type 4);
+   - when the host's race scene is set up (0x484dd0, as single player's opponents are already
+     known there), those cars become AI cars on the host (type 2: driven by 0x4447d0/0x446420);
+   - each time the host's client sends its own car's state (0x440530), it sends each AI car's too,
+     as if that car were the host's (0x4c502c the car sent); the server passes it on to the others
+     but not back to the host (its client's slot, +0x14, is the AI car's for the call);
+   - when the race ends (0x48d810), the server's player count goes back to the people.
+
+   INSANE_NET_LOG=1 logs what is done (lines "netai: ..."). */
+#include <stdlib.h>
+#include <string.h>
+#include "runtime.h"
+#include "options.h"
+#include "funcs.h"
+
+/* the server's tables (the host only) */
+#define SRV_RUNNING     0x1ca5e78u      /* nonzero on the host: the server is up */
+#define SRV_MY_ID       0x1ca6bacu      /* this computer's DirectPlay id (the host's client's) */
+#define SRV_PLAYERS     0x21d6968u      /* players in the session */
+#define SRV_PLAYER      0x21c7ad0u      /* their records, 0x1d0 each */
+#define SRV_PLAYER_SIZE 0x1d0u
+#define SRVP_NAME       0x20u
+#define SRVP_STATUS     0xa0u           /* 7: ready (the lobby's statuses) */
+#define SRV_CLIENTS     0x21d6964u      /* computers in the session */
+#define SRV_CLIENT      0x21d5750u      /* their records, 0x44 each: +0 id, +0x14 their player's slot */
+#define SRV_CLIENT_SIZE 0x44u
+#define SRVC_SLOT       0x14u
+
+#define F_PLAYER_BLOB   0x48e7b0u       /* (player, dst) -> length: a player's name, driver, car */
+#define F_PLAYER_SET    0x48e660u       /* (player, blob): the record from such a blob */
+#define F_NAME_UNIQUE   0x48e890u       /* (player): "(1)" added to a name already taken */
+#define F_PLAYER_ADD    0x48de50u       /* (client, local number) -> the new player's slot */
+#define F_SEND_ALL      0x48db30u       /* (length, message): ordered and acknowledged, to all */
+
+/* every computer's race */
+#define PART_TABLE      0x1c4d8d0u
+#define PART_SIZE       0x4d8u
+#define PART_COUNT      0x1c4248cu
+#define PART_TYPE       0x24u           /* 1 this computer's player, 2 AI, 4 another computer's */
+#define PART_ID         0x30u
+#define LOCAL_CAR       0x4c502cu       /* the slot of this computer's car */
+#define STATE_SENT_AT   0x154a9d8u      /* 0x440530's last send (timeGetTime) */
+
+/* the game's lists */
+#define VEHICLES        0x1c0e5f8u      /* 0x40 each: +0 name, +0x18 colours, +0x1c/+0x1d locked */
+#define VEHICLE_COUNT   0x1bf7dacu
+#define DRIVERS         0x1bd95f0u      /* 0x344 each: +0 name */
+#define DRIVER_COUNT    0x1c54bb4u
+
+#define AI_ID           0x7a100000u     /* + the AI car's number: no DirectPlay id is like it */
+#define MAX_CARS        8               /* people and AI cars in a race */
+
+static int want;                        /* AI cars asked for */
+static int netlog;
+static int humans = -1;                 /* the server's player count before the AI cars (-1: none added) */
+static int ai_slot[MAX_CARS], ai_count;  /* the slots they got */
+static uint32_t buf;                    /* program memory: a message being built */
+static int (*prev_link_pool)(CPU *c);
+
+#define ALOG(...) do { if (netlog) LOG(LOG_ALWAYS, "netai: " __VA_ARGS__); } while (0)
+
+static uint32_t part(int s) { return PART_TABLE + (uint32_t)s * PART_SIZE; }
+static int is_ai_id(uint32_t id) { return (id & 0xffffff00u) == AI_ID; }
+
+static int pick_vehicle(void)
+{
+    int n = (int)R32(VEHICLE_COUNT), ok[256], k = 0;
+    for (int v = 0; v < n && v < 256; v++) {
+        uint32_t e = VEHICLES + 0x40u * (uint32_t)v;
+        if (!R8(e + 0x1c) && !R8(e + 0x1d) && (int32_t)R32(e + 0x18) > 0 && R8(e))
+            ok[k++] = v;
+    }
+    return k ? ok[rand() % k] : -1;
+}
+
+/* a blob as 0x48e7b0 writes them: name, driver, flags, car, colour, 32 bytes of set-up */
+static uint32_t ai_blob(CPU *c, int k, uint32_t dst)
+{
+    uint32_t len = guest_call(c, F_PLAYER_BLOB, 2, 0u, dst + 512);    /* the host's player */
+    const uint8_t *host = (const uint8_t *)gptr(dst + 512);
+    if (len < 4 || len > 400)
+        return 0;
+    size_t name_len = strnlen((const char *)host, 64);
+    const uint8_t *p = host + name_len + 1;                     /* driver, flags, car */
+    uint8_t flags = p[1];
+    const char *car = (const char *)p + 2;
+    size_t car_len = strnlen(car, 64);
+    const uint8_t *rest = (const uint8_t *)car + car_len + 1;   /* colour, set-up */
+
+    int drivers = (int)R32(DRIVER_COUNT), d = drivers > 0 ? (k + 1) % drivers : 0;
+    char name[32];
+    const char *dn = drivers > 0 ? (const char *)gptr(DRIVERS + 0x344u * (uint32_t)d) : "";
+    if (dn[0] && strlen(dn) < 24)
+        snprintf(name, sizeof name, "%s", dn);
+    else
+        snprintf(name, sizeof name, "CPU %d", k + 1);
+    int v = pick_vehicle();
+    const char *vname = car;
+    uint8_t colour = rest[0];
+    if (v >= 0) {
+        uint32_t e = VEHICLES + 0x40u * (uint32_t)v;
+        vname = (const char *)gptr(e);
+        colour = (uint8_t)(rand() % (int)R32(e + 0x18));
+    }
+    uint8_t *o = (uint8_t *)gptr(dst);
+    size_t n = 0;
+    memcpy(o + n, name, strlen(name) + 1), n += strlen(name) + 1;
+    o[n++] = (uint8_t)d;
+    o[n++] = flags;
+    memcpy(o + n, vname, strlen(vname) + 1), n += strlen(vname) + 1;
+    o[n++] = colour;
+    memcpy(o + n, rest + 1, 32), n += 32;
+    ALOG("AI car %d: \"%s\" (driver %d) in a %s, colour %u", k + 1, name, d, vname, colour);
+    return (uint32_t)n;
+}
+
+static int host_client(void)
+{
+    uint32_t me = R32(SRV_MY_ID);
+    for (int i = 0; i < (int)R32(SRV_CLIENTS) && i < 16; i++)
+        if (R32(SRV_CLIENT + SRV_CLIENT_SIZE * (uint32_t)i) == me)
+            return i;
+    return -1;
+}
+
+/* 0x48d6c0: the server starts a race */
+static int game_start_hook(CPU *c)
+{
+    ai_count = 0;
+    int people = (int)R32(SRV_PLAYERS), hc = host_client();
+    int n = want < MAX_CARS - people ? want : MAX_CARS - people;
+    if (n <= 0 || hc < 0 || !R32(SRV_RUNNING)) {
+        if (want > 0)
+            ALOG("no AI cars (%d people, host client %d)", people, hc);
+        return 0;
+    }
+    if (!buf)
+        buf = galloc(1024);
+    uint32_t cl = SRV_CLIENT + SRV_CLIENT_SIZE * (uint32_t)hc, own = R32(cl + SRVC_SLOT);
+    uint32_t status = R32(SRV_PLAYER + SRVP_STATUS);
+    humans = people;
+    for (int k = 0; k < n; k++) {
+        int slot = (int)R32(SRV_PLAYERS);
+        uint32_t blob = buf + 0x20, len = ai_blob(c, k, blob);
+        if (!len)
+            break;
+        guest_call(c, F_PLAYER_SET, 2, (uint32_t)slot, blob);
+        guest_call(c, F_NAME_UNIQUE, 1, (uint32_t)slot);
+        /* command 0x41 for it, as the server sends one for a player who joins */
+        uint8_t *m = (uint8_t *)gptr(buf);
+        memset(m, 0, 0x15);
+        m[0] = 0x41;
+        uint32_t id = AI_ID + (uint32_t)k;
+        memcpy(m + 0xd, &id, 4);
+        m[0x11] = 0;
+        m[0x12] = 2;
+        m[0x13] = (uint8_t)slot;
+        m[0x14] = 0;
+        uint32_t bl = guest_call(c, F_PLAYER_BLOB, 2, (uint32_t)slot, buf + 0x15);
+        guest_call(c, F_SEND_ALL, 2, bl + 0x15, buf);
+        guest_call(c, F_PLAYER_ADD, 2, (uint32_t)hc, (uint32_t)(k + 1));
+        W32(cl + SRVC_SLOT, own);                       /* still the host's own */
+        W32(SRV_PLAYER + SRV_PLAYER_SIZE * (uint32_t)slot + SRVP_STATUS, status);
+        ai_slot[ai_count++] = slot;
+        ALOG("slot %d: AI car %d (id %x, \"%s\")", slot, k + 1, id,
+             (const char *)gptr(SRV_PLAYER + SRV_PLAYER_SIZE * (uint32_t)slot + SRVP_NAME));
+    }
+    LOG(LOG_ALWAYS, "netai: %d AI car%s in this race with %d %s", ai_count, ai_count == 1 ? "" : "s",
+        people, people == 1 ? "person" : "people");
+    return 0;
+}
+
+/* 0x48d810: the server's race ends */
+static int game_stop_hook(CPU *c)
+{
+    (void)c;
+    if (humans >= 0 && (int)R32(SRV_PLAYERS) == humans + ai_count) {
+        W32(SRV_PLAYERS, (uint32_t)humans);
+        ALOG("the race is over: %d players again", humans);
+    }
+    humans = -1;
+    return 0;
+}
+
+/* host: the AI cars become AI cars; returns how many were changed */
+static int make_ai(void)
+{
+    int n = 0;
+    for (int s = 0; s < (int)R32(PART_COUNT) && s < 16; s++)
+        if (is_ai_id(R32(part(s) + PART_ID)) && R32(part(s) + PART_TYPE) == 4) {
+            W32(part(s) + PART_TYPE, 2);
+            n++;
+        }
+    return n;
+}
+
+/* 0x484dd0: a race's scene is set up (all its cars known) */
+static int link_pool_hook(CPU *c)
+{
+    if (R32(SRV_RUNNING)) {
+        int n = make_ai();
+        if (n)
+            ALOG("%d car%s driven by the AI here", n, n == 1 ? "" : "s");
+    }
+    return prev_link_pool ? prev_link_pool(c) : 0;
+}
+
+/* 0x440530: this computer's car's state to the server; on the host the AI cars' too */
+static int state_send_hook(CPU *c)
+{
+    uint32_t before = R32(STATE_SENT_AT);
+    F_00440530_orig(c);
+    if (!R32(SRV_RUNNING) || !ai_count || R32(STATE_SENT_AT) == before)
+        return 1;
+    int late = make_ai();
+    if (late)
+        ALOG("%d car%s made AI late (in the race)", late, late == 1 ? "" : "s");
+    int hc = host_client();
+    if (hc < 0)
+        return 1;
+    uint32_t cl = SRV_CLIENT + SRV_CLIENT_SIZE * (uint32_t)hc, own = R32(cl + SRVC_SLOT);
+    uint32_t local = R32(LOCAL_CAR), sent = R32(STATE_SENT_AT);
+    for (int k = 0; k < ai_count; k++) {
+        int s = ai_slot[k];
+        if (s >= (int)R32(PART_COUNT) || R32(part(s) + PART_TYPE) != 2)
+            continue;
+        W32(LOCAL_CAR, (uint32_t)s);
+        W32(STATE_SENT_AT, 0);
+        W32(cl + SRVC_SLOT, (uint32_t)s);       /* the server passes it on to everyone else */
+        F_00440530_orig(c);
+    }
+    W32(cl + SRVC_SLOT, own);
+    W32(LOCAL_CAR, local);
+    W32(STATE_SENT_AT, sent);
+    return 1;
+}
+
+/* dplay.c: a session ends */
+void netai_session_end(void)
+{
+    humans = -1;
+    ai_count = 0;
+}
+
+void netai_init(void)
+{
+    const char *e = getenv("INSANE_NET_AI");
+    want = atoi(e ? e : option_str("net_ai", "0"));
+    if (want < 0) want = 0;
+    if (want > MAX_CARS - 1) want = MAX_CARS - 1;
+    netlog = getenv("INSANE_NET_LOG") && atoi(getenv("INSANE_NET_LOG"));
+    hook_net_game_start = game_start_hook;
+    hook_net_game_stop = game_stop_hook;
+    hook_net_state_send = state_send_hook;
+    prev_link_pool = hook_link_pool;    /* opponents.c's, if any */
+    hook_link_pool = link_pool_hook;
+    if (want)
+        LOG(LOG_ALWAYS, "netai: network races this computer hosts get %d AI car%s", want, want == 1 ? "" : "s");
+}
+
+/* dplay.c's INSANE_NET_LOG=2 watch: the race's cars, "slot:type/id" */
+void netai_watch(char *out, size_t size)
+{
+    size_t o = 0;
+    out[0] = 0;
+    int n = (int)R32(PART_COUNT);
+    for (int s = 0; s < n && s < 16 && o + 24 < size; s++)
+        o += (size_t)snprintf(out + o, size - o, "%s%d:%u/%x", s ? " " : "", s, R32(part(s) + PART_TYPE),
+                              R32(part(s) + PART_ID));
+}
