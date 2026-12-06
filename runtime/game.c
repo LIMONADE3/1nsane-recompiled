@@ -20,6 +20,7 @@ void headlights_init(void);
 void fancars_init(void);
 void smoke_init(void);
 void taa_init(void);
+void hudwatch_init(void);
 void opponents_init(void);
 void enhanced_init(void);
 void opponents_menus_init(void);
@@ -61,6 +62,7 @@ void game_init(void)
     prompts_init();                     /* after the Enhanced options: adds to their file and menu hooks */
     camera_init();                      /* Enhanced START CAMERA */
     netai_init();                       /* AI cars in network races: after opponents.c (chains to its scene hook) */
+    hudwatch_init();                    /* (a diagnostic, INSANE_HUD_WATCH=1): last, around the HUD hooks */
 }
 
 /* options.txt: the comment written above each of 1NSANE's keys the first time it is saved (the
