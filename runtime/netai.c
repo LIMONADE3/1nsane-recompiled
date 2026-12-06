@@ -463,6 +463,18 @@ static int net_message_hook(CPU *c)
     }
     memset(gptr(AI_DATA + AI_DATA_SIZE * (uint32_t)(n0 - 1)), 0, AI_DATA_SIZE);
     memset(gptr(0x155d308u + CONTROLS_SIZE * (uint32_t)(n0 - 1)), 0, CONTROLS_SIZE);
+    /* the slots an AI keeps: +0x88c the car it goes after (0x444380 picks it), +0x8dc the flag carrier
+       (the flag modes): after the leaver one less, the leaver itself none (-1) */
+    static const uint32_t refs[] = {0x88c, 0x8dc};
+    for (int k = 0; k < n1; k++)
+        for (unsigned r = 0; r < sizeof refs / sizeof *refs; r++) {
+            uint32_t a = AI_DATA + AI_DATA_SIZE * (uint32_t)k + refs[r];
+            int32_t v = (int32_t)R32(a);
+            if (v == s)
+                W32(a, 0xffffffffu);
+            else if (v > s && v < n0)
+                W32(a, (uint32_t)(v - 1));
+        }
     ALOG("slot %d left mid-race: the AI of the %d car%s after it moved up with them", s, n0 - 1 - s,
          n0 - 1 - s == 1 ? "" : "s");
     return 1;
