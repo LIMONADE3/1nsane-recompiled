@@ -239,6 +239,11 @@ static int game_stop_hook(CPU *c)
         int h = humans, n = ai_count;
         humans = -1;
         ai_count = 0;
+        /* a restart makes the server handle the same message twice, and something in here runs the
+           server's tick, which would take the second one in the middle of this one (stop and start
+           the game again before this has finished). Hide the waiting messages until it is done. */
+        uint32_t ring = R32(0x21c7190u);
+        W32(0x21c7190u, 0);
         /* the 0x42 carries the DirectPlay id of the player's computer, which for an AI car is the
            host's own: its own game took that for itself being sent away and closed the session.
            The message goes out with an id that is nobody's. */
@@ -279,6 +284,7 @@ static int game_stop_hook(CPU *c)
         ALOG("the race is over: the AI cars left, %u players", R32(SRV_PLAYERS));
         if ((int)R32(SRV_PLAYERS) != h)
             W32(SRV_PLAYERS, (uint32_t)h);
+        W32(0x21c7190u, R32(0x21c7190u) + ring);
         stop_fix = h;
     }
     {
