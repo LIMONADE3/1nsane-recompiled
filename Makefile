@@ -47,6 +47,9 @@ CFLAGS_RT += -I$(AS_RT)/win -include $(AS_RT)/win/compat.h
 LDFLAGS = -static $(SDL3)/lib/libSDL3.a -lm -liconv -luser32 -lgdi32 -lwinmm -limm32 \
           -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lcfgmgr32 -lshell32 -lpsapi -ldbghelp \
           -ldinput8 -lws2_32 -lz -lpthread $(SDL3)/lib/libvulkan-1.dll.a -Wl,--stack,8388608 -mwindows
+# (linked by lld, MSYS2's mingw-w64-ucrt-x86_64-lld: the toolkit's weak defaults are COFF
+# -alternatename directives, which GNU ld does not read)
+LDFLAGS += -fuse-ld=lld
 AS_OBJ += build/obj/as_platform.o build/obj/rt_platform_win_res.o
 # the helper programs and their DLLs beside the program, from MSYS2 (so it runs without MSYS2's shell):
 # fan content's archives (libarchive, 7-Zip) and the intro videos (ffmpeg)
@@ -154,7 +157,8 @@ build/obj/rt_font.o: gen/font_1nsane_otf.h gen/font_mirabel_otf.h
 ifneq ($(shell pkg-config --exists freetype2 2>/dev/null && echo yes),)
 CFLAGS_RT += -DHAVE_FREETYPE $(shell pkg-config --cflags freetype2)
 ifeq ($(OS),Windows_NT)
-LDFLAGS += $(shell pkg-config --static --libs freetype2)
+# (MSYS2's static FreeType brings HarfBuzz and graphite2, which are C++)
+LDFLAGS += $(shell pkg-config --static --libs freetype2) -lstdc++
 else
 LDFLAGS += $(shell pkg-config --libs freetype2)
 endif

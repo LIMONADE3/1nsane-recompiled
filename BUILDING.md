@@ -48,9 +48,10 @@ With [MSYS2](https://www.msys2.org), in its UCRT64 environment:
               mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-zlib \
               mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader \
               mingw-w64-ucrt-x86_64-glslang mingw-w64-ucrt-x86_64-libarchive \
-              mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-7zip
+              mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-7zip mingw-w64-ucrt-x86_64-lld
 
-Optional extras: `mingw-w64-ucrt-x86_64-lld` for DLSS, `mingw-w64-ucrt-x86_64-vulkan-validation-layers`
+(lld links the program: GNU ld can't read the toolkit's weak defaults.) Optional extras:
+`mingw-w64-ucrt-x86_64-vulkan-validation-layers`
 for INSANE_VK_VALIDATE=1, `mingw-w64-ucrt-x86_64-innoextract` to unpack the GOG installer. No Vulkan SDK
 is needed (`make` is MSYS's own make package). FSR 2 and the optional DLSS SDK go in third_party/ as
 its README says. `make` builds `build/1nsane.exe` and copies the helper programs it uses (FFmpeg,
