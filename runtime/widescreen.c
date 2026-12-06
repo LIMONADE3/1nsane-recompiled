@@ -84,9 +84,21 @@ static void parse(void)
 int ws_race_depth, ws_hud_depth, ws_menu_depth;
 #define WRAP(name, counter, fn) \
     static int name(CPU *c) { counter++; fn##_orig(c); counter--; return 1; }
+/* The names over the cars are queued as glyphs and drawn when the batch flushes. A batch still
+   queued when a HUD routine starts would be flushed inside it (its first draw) and placed as a
+   HUD piece, moved to a screen edge; in network races that sent the labels far from their cars.
+   The pending batch goes out first, as a label. */
+#define F_GLYPHS_FLUSH 0x42a020u        /* (buffer, 5): draws a batch's queued quads */
+#define WRAP_HUD(name, fn) \
+    static int name(CPU *c) { \
+        if (ws_on && ws_race_depth > 0 && ws_hud_depth == 0) { \
+            guest_call(c, F_GLYPHS_FLUSH, 2, 0, 5); \
+            guest_call(c, F_GLYPHS_FLUSH, 2, 1, 5); \
+        } \
+        ws_hud_depth++; fn##_orig(c); ws_hud_depth--; return 1; }
 WRAP(race_frame_hook, ws_race_depth, F_004661c0)
-WRAP(race_dashboard_hook, ws_hud_depth, F_00462c10)
-WRAP(race_hud_hook, ws_hud_depth, F_00463bd0)
+WRAP_HUD(race_dashboard_hook, F_00462c10)
+WRAP_HUD(race_hud_hook, F_00463bd0)
 WRAP(menu_draw_hook, ws_menu_depth, F_004759b0)
 WRAP(menu_anim_hook, ws_menu_depth, F_00474cc0)
 
