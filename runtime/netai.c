@@ -60,6 +60,7 @@
 #define PART_COUNT      0x1c4248cu
 #define PART_TYPE       0x24u           /* 1 this computer's player, 2 AI, 4 another computer's */
 #define PART_ID         0x30u
+#define PART_OBJECT     0xb8u           /* its physics object */
 #define LOCAL_CAR       0x4c502cu       /* the slot of this computer's car */
 #define STATE_SENT_AT   0x154a9d8u      /* 0x440530's last send (timeGetTime) */
 
@@ -210,6 +211,23 @@ static int game_stop_hook(CPU *c)
 }
 
 /* host: the AI cars become AI cars; returns how many were changed */
+/* A car that is another computer's gets its physics object flagged 2 ("not stepped here": the game
+   counts it down in +0x5c instead and moves the car only by messages). The AI cars are driven here, so
+   they must be stepped like the player's. */
+static void unfreeze(void)
+{
+    for (int s = 0; s < (int)R32(PART_COUNT) && s < 16; s++) {
+        if (!is_ai_id(R32(part(s) + PART_ID)) || R32(part(s) + PART_TYPE) != 2)
+            continue;
+        uint32_t ph = R32(part(s) + PART_OBJECT);
+        if (ph && (R32(ph + 0x54) & 2)) {
+            W32(ph + 0x54, R32(ph + 0x54) & ~2u);
+            W32(ph + 0x5c, 0);
+            ALOG("AI car in slot %d is stepped here now", s);
+        }
+    }
+}
+
 static int make_ai(CPU *c)
 {
     int n = 0;
@@ -221,6 +239,7 @@ static int make_ai(CPU *c)
             guest_call(c, F_AI_ENABLE, 1, (uint32_t)s);
             n++;
         }
+    unfreeze();
     return n;
 }
 
@@ -255,6 +274,7 @@ static int state_send_hook(CPU *c)
     F_00440530_orig(c);
     if (!R32(SRV_RUNNING) || !ai_count || R32(STATE_SENT_AT) == before)
         return 1;
+    unfreeze();
     int late = make_ai(c);
     if (late)
         ALOG("%d car%s made AI late (in the race)", late, late == 1 ? "" : "s");
@@ -289,7 +309,6 @@ static int state_send_hook(CPU *c)
    still and nothing could move them. They get theirs here, as single player gives them. */
 #define F_VEHICLE_CONTROLS 0x49f9b0u     /* (object, controls, participant) */
 #define CONTROLS        0x155d308u      /* 8 bytes each car */
-#define PART_OBJECT     0xb8u
 static int cars_step_hook(CPU *c)
 {
     if (R32(c->esp) != 0x48a6bbu || !R32(SRV_RUNNING) || !ai_count)
