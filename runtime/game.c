@@ -85,6 +85,7 @@ const char *port_option_help(const char *key)
         {"net_ai", "net_ai: 0 to 15 (AI cars added to the network races this computer hosts, up to 16 cars with the people; set in the lobby's game options too)"},
         {"net_ai_difficulty", "net_ai_difficulty: novice, intermediate, advanced, expert or insane (how well the network races' AI cars drive)"},
         {"net_ai_class", "net_ai_class: free (any class), class (the class of the host's car) or same (the host's own car)"},
+        {"net_objects", "net_objects: loose (fences, signs and other movable objects can be knocked over in network races; each computer moves its own) or fixed (the original game: they stand like walls)"},
         {NULL, NULL}};
     for (int h = 0; help[h][0]; h++)
         if (!strcasecmp(help[h][0], key))

@@ -769,6 +769,22 @@ void netai_session_end(void)
     ai_count = 0;
 }
 
+/* Loose objects in network races. After reading the level's objtypes.cfg (0x48c610 called from
+   0x45d2e8) the game makes every movable object type (kinds 2 and 0xb: fences, signs, cones) a
+   fixed one weighing 1e6 when 0x1c54d68 is set, which it is in network games (from 0x15481f4 at
+   race start): the original keeps them still, since nothing sends where they are. net_objects =
+   loose (the default) leaves them movable as in single player; each computer moves its own, so
+   they can lie differently on each screen. fixed: the original's. */
+static int cfg_read_hook(CPU *c)
+{
+    if (R32(c->esp) == 0x45d2edu && R32(0x1c54d68u) &&
+        strcasecmp(option_str("net_objects", "loose"), "fixed") != 0) {
+        W32(0x1c54d68u, 0);
+        ALOG("network race: the level's movable objects stay movable");
+    }
+    return 0;
+}
+
 void netai_init(void)
 {
     netai_refresh();
@@ -776,6 +792,7 @@ void netai_init(void)
     hook_net_game_start = game_start_hook;
     hook_net_game_stop = game_stop_hook;
     hook_net_player_remove = player_remove_hook;
+    hook_cfg_read = cfg_read_hook;
     hook_net_state_send = state_send_hook;
     hook_net_cars_step = cars_step_hook;
     hook_net_car_physics = car_physics_hook;
