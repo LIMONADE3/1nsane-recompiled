@@ -171,7 +171,7 @@ mkdir -p "$L/capstone" "$L/pyinstaller"
 cp -r /ucrt64/share/licenses/capstone/. "$L/capstone/"; cp -r /ucrt64/share/licenses/pyinstaller/. "$L/pyinstaller/"
 # built into the game and the launcher: FSR 2, DLSS's notice, Zig's libc++/libc++abi/libunwind (its MinGW-w64: crt above)
 cp "$TP/FidelityFX-FSR2/LICENSE.txt" "$L/FidelityFX-FSR2/"
-cp "$DLSS/LICENSE.txt" "$L/DLSS/"
+[ -f "$DLSS/LICENSE.txt" ] && cp "$DLSS/LICENSE.txt" "$L/DLSS/" || rmdir "$L/DLSS"     # (DLSS is optional: without it, no notice)
 cp "$ZDIR/LICENSE" "$L/Zig/"
 for d in libcxx libcxxabi libunwind; do cp "$ZDIR/lib/$d/LICENSE.TXT" "$L/Zig/$d-LICENSE.TXT"; done
 cp CREDITS.md LICENSE "$L/"
