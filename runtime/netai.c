@@ -479,6 +479,28 @@ static int net_message_hook(CPU *c)
             else if (v > s && v < n0)
                 W32(a, (uint32_t)(v - 1));
         }
+    /* Pointers into the records that moved (a car's target, +0x144, can be another car's record; the
+       AI's own data points into them too): one into a record after the leaver now points a record
+       down. The game does this only for the physics objects' own pointer back (0x46b46d). Looked for
+       in the cars' records, the AI's data and the AI's current-car pointer (0x157e498). */
+    static const struct { uint32_t base, stride; } moved[] = {
+        {PART_TABLE, PART_SIZE}, {AI_DATA, AI_DATA_SIZE}, {0x1bf40a0u, 0x3b0u}};
+    unsigned fixed = 0;
+    struct { uint32_t from, size; } scan[] = {
+        {PART_TABLE, PART_SIZE * (uint32_t)n1}, {AI_DATA, AI_DATA_SIZE * (uint32_t)n1}, {0x157e498u, 4}};
+    for (unsigned a = 0; a < sizeof scan / sizeof *scan; a++)
+        for (uint32_t at = scan[a].from; at < scan[a].from + scan[a].size; at += 4) {
+            uint32_t v = R32(at);
+            for (unsigned m = 0; m < sizeof moved / sizeof *moved; m++) {
+                uint32_t b0 = moved[m].base + moved[m].stride * (uint32_t)(s + 1), b1 = moved[m].base + moved[m].stride * (uint32_t)n0;
+                if (v >= b0 && v < b1) {
+                    W32(at, v - moved[m].stride);
+                    fixed++;
+                    break;
+                }
+            }
+        }
+    ALOG("slot %d left mid-race: %u pointers into the moved records set to their new places", s, fixed);
     ALOG("slot %d left mid-race: the AI of the %d car%s after it moved up with them", s, n0 - 1 - s,
          n0 - 1 - s == 1 ? "" : "s");
     return 1;
