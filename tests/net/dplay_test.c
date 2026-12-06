@@ -311,6 +311,10 @@ int __wrap_ns_sendto(int s, uint32_t ip, uint16_t port, const void *data, int le
     return __real_ns_sendto(s, ip, port, data, len);
 }
 
+/* netfocus.c's hook (the game's background drawing): counted here */
+static int sessions_on;
+void port_net_session(int on) { sessions_on += on ? 1 : -1; }
+
 int main(void)
 {
     arena = mmap((void *)0x20000000, 64u << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);

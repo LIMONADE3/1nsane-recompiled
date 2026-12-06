@@ -233,6 +233,11 @@ static const char *hexstr(const uint8_t *b, uint32_t len, char *out, size_t size
 #define NSAY(...) logmsg(LOG_ALWAYS, "net: " __VA_ARGS__)
 static void thread_start(void);
 
+/* The game's side of a session starting and ending (netfocus.c: it keeps drawing in the
+   background meanwhile; the network test has its own) */
+void port_net_session(int on);
+static void session_on(int on) { port_net_session(on); }
+
 /* ------------------------------------------------------------------ events */
 /* SetEvent for a handle of the program's, from any thread (ours included): the core's own
    SetEvent, called with its argument on a little stack of program memory */
@@ -586,8 +591,10 @@ static void session_close(DP *d)
             peer_send(d, &d->peers[k], P_BYE, NULL, 0);
             peer_free(&d->peers[k]);
         }
-    if (d->in_session)
+    if (d->in_session) {
         NSAY("%s closed", d->host ? "session" : "connection");
+        session_on(0);
+    }
     memset(d->players, 0, sizeof d->players);
     d->in_session = d->host = d->lost = 0;
     d->join_state = d->create_state = 0;
@@ -1116,6 +1123,7 @@ static uint32_t open_create(DP *d, uint32_t desc)
     }
     d->host = 1;
     d->in_session = 1;
+    session_on(1);
     d->lost = 0;
     d->sflags = R32(desc + 4);
     memcpy(d->instance, gptr(desc + 8), 16);
@@ -1178,6 +1186,7 @@ static uint32_t open_join(DP *d, uint32_t desc, int any)
         return hr;
     }
     d->in_session = 1;
+    session_on(1);
     d->host = 0;
     d->lost = 0;
     NSAY("joined \"%s\"", d->sname);
