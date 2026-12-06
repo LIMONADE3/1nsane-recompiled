@@ -95,11 +95,11 @@ static int fade_hook(CPU *c)
    moves (the flag on its carrier's car in capture the flag) it changed every frame and the panel
    never stopped flashing. The arrow calls 0x480710 just before that check, the pointer to its
    target's position at esi (the player's participant record, +0x144): when that is the same
-   target as the frame before (the same pointer, moved less than 16 units), the last position is
+   target as the frame before (the same pointer, moved less than 256 units), the last position is
    made the current one, so the panel stays steady; a new target still flashes it.
    hud_flag_flash = on: the original's flashing. */
 #define LAST_TARGET 0x1bf22b8u
-#define NEAR (16 << 16)
+#define NEAR (256 << 16)
 static int arrow_target_hook(CPU *c)
 {
     static int on = -1, logon = -1;
