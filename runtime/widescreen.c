@@ -84,23 +84,35 @@ static void parse(void)
 int ws_race_depth, ws_hud_depth, ws_menu_depth;
 #define WRAP(name, counter, fn) \
     static int name(CPU *c) { counter++; fn##_orig(c); counter--; return 1; }
-/* The names over the cars are queued as glyphs and drawn when the batch flushes. A batch still
-   queued when a HUD routine starts would be flushed inside it (its first draw) and placed as a
-   HUD piece, moved to a screen edge; in network races that sent the labels far from their cars.
-   The pending batch goes out first, as a label. */
-#define F_GLYPHS_FLUSH 0x42a020u        /* (buffer, 5): draws a batch's queued quads */
-#define WRAP_HUD(name, fn) \
-    static int name(CPU *c) { \
-        if (ws_on && ws_race_depth > 0 && ws_hud_depth == 0) { \
-            guest_call(c, F_GLYPHS_FLUSH, 2, 0, 5); \
-            guest_call(c, F_GLYPHS_FLUSH, 2, 1, 5); \
-        } \
-        ws_hud_depth++; fn##_orig(c); ws_hud_depth--; return 1; }
 WRAP(race_frame_hook, ws_race_depth, F_004661c0)
-WRAP_HUD(race_dashboard_hook, F_00462c10)
-WRAP_HUD(race_hud_hook, F_00463bd0)
+WRAP(race_dashboard_hook, ws_hud_depth, F_00462c10)
+WRAP(race_hud_hook, ws_hud_depth, F_00463bd0)
 WRAP(menu_draw_hook, ws_menu_depth, F_004759b0)
 WRAP(menu_anim_hook, ws_menu_depth, F_00474cc0)
+
+/* A network race doesn't draw its frames with 0x4661c0: game_start (0x46cd00) draws them inline
+   (the world at 0x46da2b or 0x46db8f, the name labels, the dashboard and HUD, then 0x465870 at
+   0x46dc4d before its pause menu). That stretch counts as a race frame too, or the names over the
+   cars kept their 4:3 places (far from their cars toward the sides) and the HUD its 4:3 middle. */
+static int net_frame;
+static int race_view_hook(CPU *c)
+{
+    uint32_t ret = R32(c->esp);
+    if ((ret == 0x46da30u || ret == 0x46db94u) && !net_frame) {
+        net_frame = 1;
+        ws_race_depth++;
+    }
+    return 0;
+}
+
+static int race_view_end_hook(CPU *c)
+{
+    if (net_frame && R32(c->esp) == 0x46dc52u) {
+        net_frame = 0;
+        ws_race_depth--;
+    }
+    return 0;
+}
 
 void widescreen_init(void)
 {
@@ -119,6 +131,8 @@ void widescreen_init(void)
         hook_race_hud = race_hud_hook;
         hook_menu_draw = menu_draw_hook;
         hook_menu_anim = menu_anim_hook;
+        hook_race_view = race_view_hook;
+        hook_race_view_end = race_view_end_hook;
     }
 }
 

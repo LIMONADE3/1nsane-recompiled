@@ -91,6 +91,8 @@ HOOKS = {
     0x4661c0: 'race_frame',     # draws a race frame: the world, name labels, HUD, pause menu
     0x462c10: 'race_dashboard', # the speedometer cluster (bottom right)
     0x463bd0: 'race_hud',       # minimap, opponent table, checkpoint panel, lap counter
+    0x465b60: 'race_view',      # a race frame's 3D view (race_frame, and network races' frame inline in game_start)
+    0x465870: 'race_view_end',  # after a race frame's HUD (network races: game_start's frame, before its pause menu)
     0x4759b0: 'menu_draw',      # draws a menu's objects
     0x474cc0: 'menu_anim',      # moves a menu's objects in/out (and draws them)
     # mods (mods.c): start-up, which lists the car and map folders into its stack frame; the
