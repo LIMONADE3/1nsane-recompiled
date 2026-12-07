@@ -127,8 +127,9 @@ static double dead = -1;                /* camera_deadzone: the part of the head
 static uint32_t orbit_cam;
 static int32_t base[3], put[3];
 static int have_base, cam_log = -1;
-static int32_t last_put[3];
 static float base_ang[2];
+static int last_restored;
+static int32_t after_orig[3];
 
 #define HEAD_FULL 1.6                   /* the head turn / rise at full deflection (0x45ed2c) */
 
@@ -191,7 +192,7 @@ static int external_step(CPU *c)
     return 1;
 }
 
-static int object_step_hook(CPU *c)
+static int orbit_step(CPU *c)
 {
     uint32_t obj = R32(c->esp + 4);
     if (!obj || obj != R32(0x1bf2244u))
@@ -208,15 +209,17 @@ static int object_step_hook(CPU *c)
         return 0;
     if (cam_log < 0)
         cam_log = getenv("INSANE_CAM_LOG") != NULL;
+    int restored = 0;
     /* where the chase left it last step, if the swing is still where it was put */
     if (have_base && orbit_cam == obj && (int32_t)R32(obj + 0x30) == put[0] && (int32_t)R32(obj + 0x34) == put[1] &&
-        (int32_t)R32(obj + 0x38) == put[2])
-    {
+        (int32_t)R32(obj + 0x38) == put[2]) {
+        restored = 1;
         for (int k = 0; k < 3; k++)
             W32(obj + 0x30 + 4 * (uint32_t)k, (uint32_t)base[k]);
         WF32(obj + 0x48, base_ang[0]);  /* (and its view as the chase left it: the chase's swing */
         WF32(obj + 0x4c, base_ang[1]);  /* reads how far its heading is from the car's) */
     }
+    last_restored = restored;
     have_base = 0;
     /* the turn and rise the chase adds to its view: F5 (kind 0x6f) spins all the way round like F7;
        the others swing with the head turn as it is (past the dead zone) */
@@ -226,6 +229,8 @@ static int object_step_hook(CPU *c)
     WF32(0x1c42490u, h);
     WF32(0x1ba668cu, r);
     F_00485d60_orig(c);
+    for (int k = 0; k < 3; k++)
+        after_orig[k] = (int32_t)R32(obj + 0x30 + 4 * (uint32_t)k);
     WF32(0x1c42490u, h0);
     WF32(0x1ba668cu, r0);
     if (!(fabsf(h) > 1e-4f || fabsf(r) > 1e-4f))
@@ -285,21 +290,65 @@ static int object_step_hook(CPU *c)
             v[k] = car[k] - pos[k];
         WF32(obj + 0x4c, (float)atan2(v[1], sqrt(v[0] * v[0] + v[2] * v[2])));
     }
-    if (cam_log) {
-        double moved = 0;
-        for (int k = 0; k < 3; k++) {
-            double d = (put[k] - last_put[k]) / 65536.0;
-            moved += d * d;
-        }
-        if (sqrt(moved) > dist)
-            LOG(LOG_ALWAYS, "camera: orbit moved %.0f in a step (distance %.0f, turn %.2f rise %.2f, in %.1f, lifted %d)",
-                sqrt(moved), dist, h, r, f, lifted);
-    }
-    for (int k = 0; k < 3; k++)
-        last_put[k] = put[k];
     orbit_cam = obj;
     have_base = 1;
     return 1;
+}
+
+/* INSANE_CAM_LOG=1: each step of the camera that moves it more than twice its distance from the car
+   (at least 100 units) is logged with where it was after the last step, where it was found this
+   step, where the game's own step put it and where it ended up */
+static int32_t prev_out[3], found[3];
+static int have_prev;
+
+static double far_by(const int32_t *a, const int32_t *b)
+{
+    double m = 0;
+    for (int k = 0; k < 3; k++) {
+        double d = ((double)a[k] - b[k]) / 65536.0;
+        m += d * d;
+    }
+    return sqrt(m);
+}
+
+static int object_step_hook(CPU *c)
+{
+    uint32_t obj = R32(c->esp + 4);
+    if (cam_log < 0)
+        cam_log = getenv("INSANE_CAM_LOG") != NULL;
+    if (!cam_log || !obj || obj != R32(0x1bf2244u))
+        return orbit_step(c);
+    for (int k = 0; k < 3; k++)
+        found[k] = after_orig[k] = (int32_t)R32(obj + 0x30 + 4 * (uint32_t)k);
+    uint8_t kind = R8(obj + 0x61);
+    float h = RF32(0x1c42490u), r = RF32(0x1ba668cu), turn7 = RF32(0x21c70b4u);
+    int ran = orbit_step(c);
+    if (!ran) {                         /* the game's step (not one of ours): run it here to see it */
+        F_00485d60_orig(c);
+        ran = 1;
+    }
+    int32_t out[3], car[3] = {0, 0, 0};
+    uint32_t tgt = R32(0x21c6bc4u);
+    for (int k = 0; k < 3; k++) {
+        out[k] = (int32_t)R32(obj + 0x30 + 4 * (uint32_t)k);
+        if (tgt)
+            car[k] = (int32_t)R32(tgt + 4 * (uint32_t)k);
+    }
+    double dist = tgt ? far_by(out, car) : 0, moved = have_prev ? far_by(out, prev_out) : 0;
+    double lim = 2 * (dist > 100 ? dist : 100);
+    if (have_prev && (moved > lim || far_by(found, prev_out) > lim))
+        LOG(LOG_ALWAYS, "camera %lu: kind %x jumped %.0f (from the car now %.0f): last step left it at %.0f,%.0f,%.0f; "
+            "found at %.0f,%.0f,%.0f; the game's step %.0f,%.0f,%.0f; now %.0f,%.0f,%.0f; car %.0f,%.0f,%.0f; "
+            "head turn %.2f rise %.2f F7 turn %.2f; restored %d", frame_count, kind, moved, dist,
+            prev_out[0] / 65536.0, prev_out[1] / 65536.0, prev_out[2] / 65536.0,
+            found[0] / 65536.0, found[1] / 65536.0, found[2] / 65536.0,
+            after_orig[0] / 65536.0, after_orig[1] / 65536.0, after_orig[2] / 65536.0,
+            out[0] / 65536.0, out[1] / 65536.0, out[2] / 65536.0,
+            car[0] / 65536.0, car[1] / 65536.0, car[2] / 65536.0, h, r, turn7, last_restored);
+    for (int k = 0; k < 3; k++)
+        prev_out[k] = out[k];
+    have_prev = 1;
+    return ran;
 }
 
 /* ------------------------------------------------------------------ the menu line */
