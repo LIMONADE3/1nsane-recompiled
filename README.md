@@ -27,6 +27,11 @@ Options > Enhanced Options; the ones that can change mid-race are in the pause m
   light temporal upscaler; RENDER SCALE with AUTO; COLOUR PRECISION HIGH
 - Up to 15 opponents (16 cars), with points for every place in championships
 - Car classes reorganized, a STOCK CARS list, START CAMERA
+- A new AI driver (being tested, `ai_driver = new` in options.txt, every difficulty, single-player
+  and network races): it aims further along its route the faster it goes, plans its speed for the
+  turns and crests ahead and brakes before them, and goes round cars it is catching. The game's
+  route-finding, gates and getting unstuck stay; `ai_look`, `ai_corner`, `ai_brake` (1 = default)
+  tune it, `INSANE_AI_LOG=1` logs each AI car's driving
 - Orbit cameras: the chase cameras (F5, F6) swing round the car with the right stick, keeping it
   in the middle; helicopter 1 (F5) and the external view (F7) turn all the way round and swing back
   behind the car a second after you let go (`camera_orbit`, `off` for the original;

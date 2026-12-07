@@ -24,6 +24,7 @@ void hudwatch_init(void);
 void hudfade_init(void);
 void objguard_init(void);
 void hangwatch_init(void);
+void aidriver_init(void);
 void opponents_init(void);
 void enhanced_init(void);
 void opponents_menus_init(void);
@@ -60,6 +61,7 @@ void game_init(void)
     taa_init();                         /* after shadows_init and smoke_init: chains to their hooks */
     objguard_init();                    /* after drawdist_init: chains to its object models hook */
     hangwatch_init();                   /* (a diagnostic: logs where the game is if it stops) */
+    aidriver_init();
     opponents_init();
     enhanced_init();
     opponents_menus_init();             /* after the Enhanced options: adds to their file and menu hooks */
@@ -92,6 +94,7 @@ const char *port_option_help(const char *key)
                  "to match the game's letters) or mirabel (drawn sharp from Mirabel Gothish, which 1nsaneFont is made from)"},
         {"camera_orbit", "camera_orbit: on (the chase cameras, F5 and F6, swing round the car with the head turn and rise, the car kept in the middle; F5 and F7 turn all the way round with the head turn, back behind the car a second after it is let go) or off (as the original: the view turns where the camera stands)"},
         {"camera_deadzone", "camera_deadzone: 15 (percent of the right stick's travel the chase and external cameras leave out of the head turn and rise, against a drifting stick; on top of controller_deadzone)"},
+        {"ai_driver", "ai_driver: classic (the game's own AI drivers) or new (a new driver for the AI cars, at every difficulty: looks further along its route, plans its speed for the turns and crests ahead, goes round cars it is catching)"},
         {"net_ai", "net_ai: 0 to 15 (AI cars added to the network races this computer hosts, up to 16 cars with the people; set in the lobby's game options too)"},
         {"net_ai_difficulty", "net_ai_difficulty: novice, intermediate, advanced, expert or insane (how well the network races' AI cars drive)"},
         {"net_ai_class", "net_ai_class: free (any class), class (the class of the host's car) or same (the host's own car)"},
