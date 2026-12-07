@@ -129,7 +129,7 @@ static int gguid(uint32_t a, const uint8_t *g) { return a && memcmp(gptr(a), g, 
 #define RTO_MAX_MS      1500.0
 
 enum { P_ENUM = 1, P_ENUMR, P_JOIN, P_JOINOK, P_JOINNO, P_REL, P_UNREL, P_ACK, P_PING, P_BYE };
-enum { I_APP = 1, I_FRAG, I_CREATE, I_CREATED, I_ADDED, I_REMOVED, I_DESTROY, I_EXISTS };
+enum { I_APP = 1, I_FRAG, I_CREATE, I_CREATED, I_ADDED, I_REMOVED, I_DESTROY, I_EXISTS, I_EXT };
 
 typedef struct Msg {
     struct Msg *next;
@@ -634,6 +634,7 @@ static int ensure_socket(DP *d, uint16_t port)
 
 /* ------------------------------------------------------------------ what comes in */
 static void route_app(DP *d, int from_peer, uint32_t from, uint32_t to, const uint8_t *data, uint32_t len, int guaranteed);
+void netai_ext_in(const uint8_t *data, uint32_t len) __attribute__((weak));   /* (absent in tests/net's build) */
 
 static void inner_in(DP *d, int k, const uint8_t *b, uint32_t len, int guaranteed)
 {
@@ -665,6 +666,14 @@ static void inner_in(DP *d, int k, const uint8_t *b, uint32_t len, int guarantee
         }
         return;
     }
+    case I_EXT:                        /* this port's own: netai.c's car damage (dplay_ext_send) */
+        if (netai_ext_in)
+            netai_ext_in(b + 1, len - 1);
+        if (d->host)                   /* (the host: on to the other clients) */
+            for (int j = 0; j < MAX_PEERS; j++)
+                if (d->peers[j].used && j != k)
+                    peer_inner(d, &d->peers[j], b, len, 0);
+        return;
     case I_APP:
         if (len >= 13 && get32(b + 9) <= len - 13)
             route_app(d, k, get32(b + 1), get32(b + 5), b + 13, get32(b + 9), guaranteed);
@@ -2107,4 +2116,26 @@ int dplay_lock_free(void)
         return 0;
     pthread_mutex_unlock(&L);
     return 1;
+}
+
+/* netai.c: a message of this port's own (not the game's) to every other computer of the session,
+   not guaranteed: a client sends it to the host, which passes it on (inner_in, I_EXT); the host to
+   all its clients. A copy of the game without it ignores it. */
+void dplay_ext_send(const uint8_t *data, uint32_t len)
+{
+    if (len > 1000)
+        return;
+    uint8_t b[1 + 1000];
+    b[0] = I_EXT;
+    memcpy(b + 1, data, len);
+    pthread_mutex_lock(&L);
+    for (int i = 0; i < 16; i++) {
+        DP *d = dps[i];
+        if (!d || !d->in_session || d->lost)
+            continue;
+        for (int k = 0; k < MAX_PEERS; k++)
+            if (d->peers[k].used && (d->host || k == 0))
+                peer_inner(d, &d->peers[k], b, 1 + len, 0);
+    }
+    pthread_mutex_unlock(&L);
 }

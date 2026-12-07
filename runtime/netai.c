@@ -672,8 +672,11 @@ static int link_pool_hook(CPU *c)
 }
 
 /* 0x46cd00: this computer's race begins (all its cars known, nothing of the race set up yet) */
+static void damage_reset(void);
+
 static int client_game_start_hook(CPU *c)
 {
+    damage_reset();
     opponents_net_more((int)R32(PART_COUNT) > 9 || want >= 7);
     if (R32(SRV_RUNNING)) {
         int n = make_ai(c);
@@ -683,7 +686,153 @@ static int client_game_start_hook(CPU *c)
     return prev_game_start ? prev_game_start(c) : 0;
 }
 
+/* Car damage in network races. Each computer runs every car's physics, so a lamp that breaks (its
+   point under the ground: 0x4a3fd2, a bit in the physics record's +0x860, never lit again) broke
+   on one screen and not another, and a repair (participant +0x118 counting down in the controls,
+   which run only for the cars a computer drives, then 0x49df70) mended the car only on its owner's
+   screen. Now each computer tells the others, about 5 times a second, for each car it drives (its
+   own; the host's AI cars too), its broken lamps and how many repairs it has had, by a message of
+   this port's own (dplay_ext_send: the game never sees it). The others copy the lamps onto their
+   copy of the car and, when the count goes up, repair it there too (0x49df70). The dents themselves
+   are each computer's own until a repair. */
+#define F_REPAIR        0x49df70u
+#define EXT_DAMAGE      1
+#define MAX_EXT         32
+static uint16_t repairs[MAX_CARS];      /* (owner) the repairs of the cars driven here, by slot */
+static pthread_mutex_t ext_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint32_t id, lamps; uint16_t repairs; int fresh; } ext[MAX_EXT];   /* (others) what came */
+static struct { uint32_t id; uint16_t repairs; int known; } applied[MAX_EXT];
+
+static int driven_here(int s)
+{
+    if (s == (int)R32(LOCAL_CAR))
+        return 1;
+    return R32(part(s) + PART_TYPE) == 2 && is_ai_id(R32(part(s) + PART_ID));
+}
+
+static int repair_hook(CPU *c)
+{
+    uint32_t obj = ARG(0);
+    for (int s = 0; s < (int)R32(PART_COUNT) && s < MAX_CARS; s++)
+        if (R32(part(s) + PART_OBJECT) == obj && driven_here(s)) {
+            repairs[s]++;
+            ALOG("slot %d repaired here (%u): the others are told", s, repairs[s]);
+            break;
+        }
+    return 0;
+}
+
+/* (the network thread) */
+void netai_ext_in(const uint8_t *b, uint32_t len)
+{
+    if (len < 2 || b[0] != EXT_DAMAGE)
+        return;
+    uint32_t n = b[1];
+    if (len < 2 + n * 10)
+        return;
+    pthread_mutex_lock(&ext_lock);
+    for (uint32_t i = 0; i < n; i++) {
+        const uint8_t *e = b + 2 + 10 * i;
+        uint32_t id = e[0] | e[1] << 8 | e[2] << 16 | (uint32_t)e[3] << 24;
+        uint32_t lamps = e[4] | e[5] << 8 | e[6] << 16 | (uint32_t)e[7] << 24;
+        uint16_t rep = (uint16_t)(e[8] | e[9] << 8);
+        int at = -1;
+        for (int k = 0; k < MAX_EXT; k++)
+            if (ext[k].id == id) {
+                at = k;
+                break;
+            } else if (at < 0 && !ext[k].id)
+                at = k;
+        if (at < 0 || !id)
+            continue;
+        ext[at].id = id;
+        ext[at].lamps = lamps;
+        ext[at].repairs = rep;
+        ext[at].fresh = 1;
+    }
+    pthread_mutex_unlock(&ext_lock);
+}
+
+void dplay_ext_send(const uint8_t *data, uint32_t len);
+
+/* (the game's thread, each frame of a network race) */
+static void damage_sync(CPU *c)
+{
+    static double last;
+    double t = now_ms();
+    if (t - last >= 200) {              /* what is driven here, to the others */
+        last = t;
+        uint8_t b[2 + 10 * MAX_CARS];
+        uint32_t n = 0;
+        for (int s = 0; s < (int)R32(PART_COUNT) && s < MAX_CARS; s++) {
+            uint32_t ph = R32(part(s) + PART_OBJECT), id = R32(part(s) + PART_ID);
+            if (!ph || !driven_here(s) || !id)
+                continue;
+            uint32_t lamps = R32(R32(ph + 0x98) + 0x860);
+            uint8_t *e = b + 2 + 10 * n++;
+            for (int k = 0; k < 4; k++)
+                e[k] = (uint8_t)(id >> (8 * k)), e[4 + k] = (uint8_t)(lamps >> (8 * k));
+            e[8] = (uint8_t)repairs[s], e[9] = (uint8_t)(repairs[s] >> 8);
+        }
+        b[0] = EXT_DAMAGE;
+        b[1] = (uint8_t)n;
+        if (n)
+            dplay_ext_send(b, 2 + 10 * n);
+    }
+    pthread_mutex_lock(&ext_lock);      /* what came, onto the cars of the others */
+    for (int k = 0; k < MAX_EXT; k++) {
+        if (!ext[k].id || !ext[k].fresh)
+            continue;
+        ext[k].fresh = 0;
+        uint32_t id = ext[k].id, lamps = ext[k].lamps;
+        uint16_t rep = ext[k].repairs;
+        for (int s = 0; s < (int)R32(PART_COUNT) && s < MAX_CARS; s++) {
+            uint32_t obj = R32(part(s) + PART_OBJECT);
+            if (R32(part(s) + PART_ID) != id || driven_here(s) || !obj || !R32(obj + 0x98))
+                continue;
+            int a = -1;
+            for (int j = 0; j < MAX_EXT; j++)
+                if (applied[j].id == id) {
+                    a = j;
+                    break;
+                } else if (a < 0 && !applied[j].id)
+                    a = j;
+            if (a < 0)
+                break;
+            if (!applied[a].known || applied[a].id != id) {      /* (first news of it: as it is) */
+                applied[a].id = id;
+                applied[a].repairs = rep;
+                applied[a].known = 1;
+            } else if (rep != applied[a].repairs) {
+                applied[a].repairs = rep;
+                pthread_mutex_unlock(&ext_lock);
+                guest_call(c, F_REPAIR, 1, obj);
+                pthread_mutex_lock(&ext_lock);
+                ALOG("slot %d (%x) repaired by its owner: repaired here too", s, id);
+            }
+            uint32_t ph = R32(obj + 0x98);
+            if (R32(ph + 0x860) != lamps) {
+                ALOG("slot %d (%x): broken lamps %x -> %x, as its owner has them", s, id, R32(ph + 0x860), lamps);
+                W32(ph + 0x860, lamps);
+            }
+            break;
+        }
+    }
+    pthread_mutex_unlock(&ext_lock);
+}
+
+/* a new race: the counts start again (slots are the race's) */
+static void damage_reset(void)
+{
+    memset(repairs, 0, sizeof repairs);
+    pthread_mutex_lock(&ext_lock);
+    memset(ext, 0, sizeof ext);
+    memset(applied, 0, sizeof applied);
+    pthread_mutex_unlock(&ext_lock);
+}
+
 /* 0x440530: this computer's car's state to the server; on the host the AI cars' too */
+
 /* How often each computer sends its cars' states (net_rate = states a second; 0: the game's own).
    The game sends every 125 ms (62 on its fastest connection setting: 0x46c9b0 sets the sending
    interval 0x4c4d6c and the receiving one 0x4c4d70), and every computer runs its own physics for the
@@ -706,6 +855,8 @@ static int net_rate_ms(void)
 
 static int state_send_hook(CPU *c)
 {
+    if (!sending_ai)
+        damage_sync(c);
     int ms = net_rate_ms();
     if (ms && !sending_ai) {
         W32(0x4c4d6cu, (uint32_t)ms);
@@ -1024,6 +1175,7 @@ void netai_init(void)
     hook_net_message = net_message_hook;
     hook_net_state_post = state_post_hook;
     hook_net_lamps = lamps_hook;
+    hook_car_repair = repair_hook;
     hook_net_client_in = client_in_hook;
     hook_net_server_in = server_in_hook;
     hook_net_server_own = server_own_hook;
