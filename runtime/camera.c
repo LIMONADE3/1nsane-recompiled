@@ -126,7 +126,9 @@ static int orbit_on = -1;
 static double dead = -1;                /* camera_deadzone: the part of the head turn / rise left out */
 static uint32_t orbit_cam;
 static int32_t base[3], put[3];
-static int have_base;
+static int have_base, cam_log = -1;
+static int32_t last_put[3];
+static float base_ang[2];
 
 #define HEAD_FULL 1.6                   /* the head turn / rise at full deflection (0x45ed2c) */
 
@@ -204,11 +206,17 @@ static int object_step_hook(CPU *c)
     uint32_t tgt = R32(0x21c6bc4u);
     if (!orbit_on || !tgt)
         return 0;
+    if (cam_log < 0)
+        cam_log = getenv("INSANE_CAM_LOG") != NULL;
     /* where the chase left it last step, if the swing is still where it was put */
     if (have_base && orbit_cam == obj && (int32_t)R32(obj + 0x30) == put[0] && (int32_t)R32(obj + 0x34) == put[1] &&
         (int32_t)R32(obj + 0x38) == put[2])
+    {
         for (int k = 0; k < 3; k++)
             W32(obj + 0x30 + 4 * (uint32_t)k, (uint32_t)base[k]);
+        WF32(obj + 0x48, base_ang[0]);  /* (and its view as the chase left it: the chase's swing */
+        WF32(obj + 0x4c, base_ang[1]);  /* reads how far its heading is from the car's) */
+    }
     have_base = 0;
     /* the turn and rise the chase adds to its view: F5 (kind 0x6f) spins all the way round like F7;
        the others swing with the head turn as it is (past the dead zone) */
@@ -224,6 +232,8 @@ static int object_step_hook(CPU *c)
         return 1;
     for (int k = 0; k < 3; k++)
         base[k] = (int32_t)R32(obj + 0x30 + 4 * (uint32_t)k);
+    base_ang[0] = RF32(obj + 0x48) - h;
+    base_ang[1] = RF32(obj + 0x4c) - r;
     double dist = 0;
     for (int k = 0; k < 3; k++) {
         double d = ((double)(int32_t)R32(tgt + 4 * (uint32_t)k) - base[k]) / 65536.0;
@@ -240,22 +250,53 @@ static int object_step_hook(CPU *c)
     double pos[3] = {(int32_t)R32(tgt) / 65536.0 + dist * cos(p) * sin(a),
                      (int32_t)R32(tgt + 4) / 65536.0 - dist * sin(p),
                      (int32_t)R32(tgt + 8) / 65536.0 + dist * cos(p) * cos(a)};
+    /* not under the ground (the game's own floor for a camera: 0x401000(x, z), the ground's height
+       there, plus the camera's +0x64, as the chase keeps it): where the swing would put it under a
+       slope or a bank, it comes in along the line towards the car instead, as far as it must, and
+       only lifted (still looking at the car) when even close in it would be under. Lifting it where
+       it stood took it high over a steep bank: the camera jumped far away for a moment. */
+    double car[3];
+    for (int k = 0; k < 3; k++)
+        car[k] = (int32_t)R32(tgt + 4 * (uint32_t)k) / 65536.0;
+    double margin = (int32_t)R32(obj + 0x64) / 65536.0, f = 1.0;
+    int lifted = 0;
+    for (;; f -= 0.1) {
+        double x = car[0] + (pos[0] - car[0]) * f, z = car[2] + (pos[2] - car[2]) * f;
+        double y = car[1] + (pos[1] - car[1]) * f;
+        double fl = (int32_t)guest_call(c, 0x401000u, 2, (uint32_t)lrint(x * 65536.0), (uint32_t)lrint(z * 65536.0)) / 65536.0 + margin;
+        if (y >= fl || f < 0.25) {
+            if (y < fl) {
+                if (fl - car[1] > dist)         /* (never above the car by more than the distance) */
+                    fl = car[1] + dist;
+                y = fl;
+                lifted = 1;
+            }
+            pos[0] = x, pos[1] = y, pos[2] = z;
+            break;
+        }
+    }
     for (int k = 0; k < 3; k++)
         put[k] = (int32_t)lrint(pos[k] * 65536.0);
-    /* not under the ground: the game's own floor for a camera (0x401000(x, z), its height there, plus
-       the camera's +0x64), as the chase keeps it */
-    int32_t floor_y = (int32_t)guest_call(c, 0x401000u, 2, (uint32_t)put[0], (uint32_t)put[2]) + (int32_t)R32(obj + 0x64);
-    if (put[1] < floor_y)
-        put[1] = floor_y;
     for (int k = 0; k < 3; k++)
         W32(obj + 0x30 + 4 * (uint32_t)k, (uint32_t)put[k]);
-    if (put[1] == floor_y) {           /* lifted: still looking at the car */
+    if (lifted) {                       /* still looking at the car */
         double v[3];
         for (int k = 0; k < 3; k++)
-            v[k] = ((double)(int32_t)R32(tgt + 4 * (uint32_t)k) - put[k]) / 65536.0;
-        double hd = sqrt(v[0] * v[0] + v[2] * v[2]);
-        WF32(obj + 0x4c, (float)atan2(v[1], hd));
+            v[k] = car[k] - pos[k];
+        WF32(obj + 0x4c, (float)atan2(v[1], sqrt(v[0] * v[0] + v[2] * v[2])));
     }
+    if (cam_log) {
+        double moved = 0;
+        for (int k = 0; k < 3; k++) {
+            double d = (put[k] - last_put[k]) / 65536.0;
+            moved += d * d;
+        }
+        if (sqrt(moved) > dist)
+            LOG(LOG_ALWAYS, "camera: orbit moved %.0f in a step (distance %.0f, turn %.2f rise %.2f, in %.1f, lifted %d)",
+                sqrt(moved), dist, h, r, f, lifted);
+    }
+    for (int k = 0; k < 3; k++)
+        last_put[k] = put[k];
     orbit_cam = obj;
     have_base = 1;
     return 1;
