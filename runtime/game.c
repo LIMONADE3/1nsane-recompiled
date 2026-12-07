@@ -23,6 +23,7 @@ void taa_init(void);
 void hudwatch_init(void);
 void hudfade_init(void);
 void objguard_init(void);
+void hangwatch_init(void);
 void opponents_init(void);
 void enhanced_init(void);
 void opponents_menus_init(void);
@@ -58,6 +59,7 @@ void game_init(void)
     smoke_init();                       /* after shadows_init, before taa_init: between their views */
     taa_init();                         /* after shadows_init and smoke_init: chains to their hooks */
     objguard_init();                    /* after drawdist_init: chains to its object models hook */
+    hangwatch_init();                   /* (a diagnostic: logs where the game is if it stops) */
     opponents_init();
     enhanced_init();
     opponents_menus_init();             /* after the Enhanced options: adds to their file and menu hooks */
