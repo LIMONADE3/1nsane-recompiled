@@ -239,19 +239,21 @@ static int orbit_step(CPU *c)
         base[k] = (int32_t)R32(obj + 0x30 + 4 * (uint32_t)k);
     base_ang[0] = RF32(obj + 0x48) - h;
     base_ang[1] = RF32(obj + 0x4c) - r;
-    /* The map's coordinates end at ±32768 (16.16 in 32 bits): a camera swung past the edge overflowed
-       (it flew to the map's middle, high up, for a step). It is kept inside, then turned to look at
-       the car from where it is. */
-    double car[3];
+    /* The game's coordinates wrap at the map's edge (±32768 in 16.16: its own sums overflow, and the
+       ground's height map, 256 x 256 cells of 256, repeats): its own chase camera past the edge is on
+       the far side in numbers and just behind the car on screen. So everything here is worked out
+       as offsets from the car, differences and sums wrapping as the game's. (In plain numbers, a
+       camera just past the edge was 65000 away from the car: the swing flew off for a step.) */
+    uint32_t car[3];
     for (int k = 0; k < 3; k++)
-        car[k] = (int32_t)R32(tgt + 4 * (uint32_t)k) / 65536.0;
+        car[k] = R32(tgt + 4 * (uint32_t)k);
     double dist = 0;
     for (int k = 0; k < 3; k++) {
-        double d = car[k] - base[k] / 65536.0;
+        double d = (int32_t)(car[k] - (uint32_t)base[k]) / 65536.0;
         dist += d * d;
     }
     dist = sqrt(dist);
-    if (!(dist > 0.5))
+    if (!(dist > 0.5) || dist > 4000)
         return 1;
     double a = RF32(obj + 0x48), p = RF32(obj + 0x4c);
     if (p > 1.3) p = 1.3;
@@ -262,41 +264,28 @@ static int orbit_step(CPU *c)
     /* not under the ground (the game's own floor for a camera: 0x401000(x, z), the ground's height
        there, plus the camera's +0x64, as the chase keeps it): where the swing would put it under a
        slope or a bank, it comes in along the line towards the car instead, as far as it must, and
-       only lifted when even close in it would be under. Lifting it where it stood took it high over
-       a steep bank. */
-    const double EDGE = 32767.0;
-    double margin = (int32_t)R32(obj + 0x64) / 65536.0, f = 1.0, pos[3];
-    int moved = 0;
+       only lifted (still looking at the car) when even close in it would be under. Lifting it
+       where it stood took it high over a steep bank. */
+    double margin = (int32_t)R32(obj + 0x64) / 65536.0, f = 1.0, y;
+    int lifted = 0;
     for (;; f -= 0.1) {
-        for (int k = 0; k < 3; k += 2) {
-            pos[k] = car[k] + off[k] * f;
-            if (pos[k] > EDGE) pos[k] = EDGE, moved = 1;
-            if (pos[k] < -EDGE) pos[k] = -EDGE, moved = 1;
-        }
-        pos[1] = car[1] + off[1] * f;
-        double fl = (int32_t)guest_call(c, 0x401000u, 2, (uint32_t)(int32_t)lrint(pos[0] * 65536.0),
-                                        (uint32_t)(int32_t)lrint(pos[2] * 65536.0)) / 65536.0 + margin;
-        if (pos[1] >= fl || f < 0.25) {
-            if (pos[1] < fl) {
-                pos[1] = fl - car[1] > dist ? car[1] + dist : fl;  /* (never higher over the car than the distance) */
-                moved = 1;
+        put[0] = (int32_t)(car[0] + (uint32_t)(int32_t)lrint(off[0] * f * 65536.0));
+        put[2] = (int32_t)(car[2] + (uint32_t)(int32_t)lrint(off[2] * f * 65536.0));
+        y = off[1] * f;                         /* (over the car) */
+        double fl = (int32_t)(guest_call(c, 0x401000u, 2, (uint32_t)put[0], (uint32_t)put[2]) - car[1]) / 65536.0 + margin;
+        if (y >= fl || f < 0.25) {
+            if (y < fl) {
+                y = fl > dist ? dist : fl;      /* (never higher over the car than the distance) */
+                lifted = 1;
             }
             break;
         }
     }
-    if (pos[1] > EDGE) pos[1] = EDGE, moved = 1;
-    if (pos[1] < -EDGE) pos[1] = -EDGE, moved = 1;
-    for (int k = 0; k < 3; k++) {
-        put[k] = (int32_t)lrint(pos[k] * 65536.0);
+    put[1] = (int32_t)(car[1] + (uint32_t)(int32_t)lrint(y * 65536.0));
+    for (int k = 0; k < 3; k++)
         W32(obj + 0x30 + 4 * (uint32_t)k, (uint32_t)put[k]);
-    }
-    if (moved) {                        /* off the swing's line: still looking at the car */
-        double v[3] = {car[0] - pos[0], car[1] - pos[1], car[2] - pos[2]};
-        double hd = sqrt(v[0] * v[0] + v[2] * v[2]);
-        if (hd > 0.01)
-            WF32(obj + 0x48, (float)atan2(-v[0], -v[2]));
-        WF32(obj + 0x4c, (float)atan2(v[1], hd));
-    }
+    if (lifted)                         /* still looking at the car */
+        WF32(obj + 0x4c, (float)atan2(-y, f * sqrt(off[0] * off[0] + off[2] * off[2])));
     orbit_cam = obj;
     have_base = 1;
     return 1;
