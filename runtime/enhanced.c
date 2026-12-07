@@ -127,6 +127,8 @@ static Setting settings[] = {
     {"MV_ENH_HEADLIGHTS", "headlights", {"off", "on", "volumetric"}, {"OFF", "ON", "VOLUMETRIC"}},
     {"MV_ENH_FONT", "font", {"original", "1nsanefont", "mirabel"}, {"ORIGINAL", "1NSANEFONT", "MIRABEL"}},  /* font.c */
     {"MV_ENH_INFO2", NULL, {0}, {0}},   /* the info line's second: the GPU */
+    /* the AI cars' driver (aidriver.c): the game's own, or the new one */
+    {"MV_ENH_AIDRIVER", "ai_driver", {"classic", "new"}, {"CLASSIC", "NEW"}},
     /* AI cars in the network races this computer hosts (netai.c): the lobby's GAME OPTIONS lines and the
        lobby's info lines (empty on a computer that does not host) */
     {"MV_ENH_NETAI", NULL, {0}, {0}},   /* AI CARS: net_ai, 0 up to 16 less the people */
@@ -142,7 +144,7 @@ static uint32_t texts[48];              /* program-memory buffers for the shown 
 enum { S_WIDESCREEN, S_DISPLAY, S_VSYNC, S_AA, S_TEXTURES, S_RUMBLE, S_VIDEOS, S_MODS, S_LANGUAGE, S_DEPTH,
        S_RESOLUTION, S_INFO, S_PROMPTS, S_HINTS, S_C_CARS, S_C_MAPS, S_C_CHAMPS, S_C_GENERATOR, S_C_WIN, S_C_WHEELS, S_C_HEADS,
        S_C_BOXERS, S_C_GRIP, S_C_GRAVITY, S_C_SIZE, S_DRAWDIST, S_DISTFADE, S_OPPONENTS, S_SHADOWS, S_AO, S_REFL,
-       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_INFO2, S_NETAI, S_NETAI_SKILL, S_NETAI_CLASS, S_NETAI_I1, S_NETAI_I2, S_NETAI_I3,
+       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_INFO2, S_AIDRIVER, S_NETAI, S_NETAI_SKILL, S_NETAI_CLASS, S_NETAI_I1, S_NETAI_I2, S_NETAI_I3,
        NSETTINGS };
 
 /* ------------------------------------------------------------------ cheats */
@@ -426,7 +428,7 @@ static void setting_step(CPU *c, int i, int dir)
 SLOT(0) SLOT(1) SLOT(2) SLOT(3) SLOT(4) SLOT(5) SLOT(6) SLOT(7) SLOT(8) SLOT(9) SLOT(10) SLOT(11)
 SLOT(12) SLOT(13) SLOT(14) SLOT(15) SLOT(16) SLOT(17) SLOT(18) SLOT(19) SLOT(20) SLOT(21) SLOT(22)
 SLOT(23) SLOT(24) SLOT(25) SLOT(26) SLOT(27) SLOT(28) SLOT(29) SLOT(30) SLOT(31) SLOT(32) SLOT(33) SLOT(34)
-SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40) SLOT(41) SLOT(42) SLOT(43) SLOT(44)
+SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40) SLOT(41) SLOT(42) SLOT(43) SLOT(44) SLOT(45)
 static void (*const slot_fns[][3])(CPU *) = {
     {get_0, next_0, prev_0}, {get_1, next_1, prev_1}, {get_2, next_2, prev_2}, {get_3, next_3, prev_3},
     {get_4, next_4, prev_4}, {get_5, next_5, prev_5}, {get_6, next_6, prev_6}, {get_7, next_7, prev_7},
@@ -440,7 +442,7 @@ static void (*const slot_fns[][3])(CPU *) = {
     {get_35, next_35, prev_35}, {get_36, next_36, prev_36}, {get_37, next_37, prev_37},
     {get_38, next_38, prev_38}, {get_39, next_39, prev_39}, {get_40, next_40, prev_40},
     {get_41, next_41, prev_41}, {get_42, next_42, prev_42}, {get_43, next_43, prev_43},
-    {get_44, next_44, prev_44}};
+    {get_44, next_44, prev_44}, {get_45, next_45, prev_45}};
 _Static_assert(sizeof slot_fns / sizeof slot_fns[0] == NSETTINGS, "one slot per setting");
 
 /* ------------------------------------------------------------------ the game's lines with our steps
@@ -612,11 +614,12 @@ static const char page[] =
     "\tmp \"CAR CLASSES *\" /select MV_ENH_CLASSES\n"
     "\tmp \"LANGUAGE *\" /select MV_ENH_LANGUAGE\n"
     "\tmp \"MAX OPPONENTS\" /select MV_ENH_OPPONENTS\n"
+    "\tmp \"AI DRIVER\" /select MV_ENH_AIDRIVER\n"
     "\tmp \"CHEATS\" [ENTER: enhancedmenu:out enhcheatsmenu:in enhcheatsmenu:run]\n"
     "\tmp \"BACK\" [ENTER: MA_BACK]\n"
     "\tblock state in\n\t\t{\n\t\tpos 100 -76\n\t\t}\n"
     "\tblock state out\n\t\t{\n\t\tpos 150 -76\n\t\t}\n"
-    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 138\n"
+    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 150\n"
     "\t\t\talpha 0 255 255 0\n\t\t\tcolor 0 5 25 42 \n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos 100 -83\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos 150 -83\n\t\t\t}\n\t}\n"
@@ -627,14 +630,14 @@ static const char page[] =
     "\tblock text setting\n\t{\n\t\t\tpos -83 -76\n\t\t\tfont text 4\n"
     "\t\t\ttext \"$MV_ENH_RUMBLE\"\n\t\t\ttext \"$MV_ENH_PROMPTS\"\n\t\t\ttext \"$MV_ENH_HINTS\"\n"
     "\t\t\ttext \"$MV_ENH_FONT\"\n\t\t\ttext \"$MV_ENH_VIDEOS\"\n\t\t\ttext \"$MV_ENH_MODS\"\n\t\t\ttext \"$MV_ENH_CLASSES\"\n"
-    "\t\t\ttext \"$MV_ENH_LANGUAGE\"\n\t\t\ttext \"$MV_ENH_OPPONENTS\"\n"
+    "\t\t\ttext \"$MV_ENH_LANGUAGE\"\n\t\t\ttext \"$MV_ENH_OPPONENTS\"\n\t\t\ttext \"$MV_ENH_AIDRIVER\"\n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n\t}\n"
     /* the note left of CHEATS and BACK (the settings' column is empty there) */
-    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 32\n\t\t\tfont text 11\n"
+    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 44\n\t\t\tfont text 11\n"
     "\t\t\ttext \"* the next time the game starts\"\n"
-    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 32\n\t\t\t}\n"
-    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 32\n\t\t\t}\n\t}\n"
+    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 44\n\t\t\t}\n"
+    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 44\n\t\t\t}\n\t}\n"
     "}\n\n"
     /* MORE VIDEO OPTIONS (from VIDEO OPTIONS): the screen, and what the 3D world looks like past the
        game's own lines */
@@ -860,7 +863,8 @@ static char *patch_menu(const char *in)
     if (lobby_opts && lobby_info) {
         e[ne++] = (Edit){lobby_opts, "\tmp \"AI CARS\" /select MV_ENH_NETAI\r\n"
                                      "\tmp \"AI SKILL\" /select MV_ENH_NETAI_SKILL\r\n"
-                                     "\tmp \"AI CLASS\" /select MV_ENH_NETAI_CLASS\r\n"};
+                                     "\tmp \"AI CLASS\" /select MV_ENH_NETAI_CLASS\r\n"
+                                     "\tmp \"AI DRIVER\" /select MV_ENH_AIDRIVER\r\n"};
         e[ne++] = (Edit){lobby_info, "\ttext \"$MV_ENH_NETAI_I1\"\r\n\ttext \"$MV_ENH_NETAI_I2\"\r\n"
                                      "\ttext \"$MV_ENH_NETAI_I3\"\r\n"};
     }

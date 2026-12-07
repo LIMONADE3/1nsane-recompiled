@@ -1,5 +1,5 @@
-/* NEW AI DRIVER (options.txt ai_driver = new | classic, or INSANE_AI_DRIVER; classic, the game's
-   own, by default). For every difficulty, in single-player and network races alike.
+/* NEW AI DRIVER (ENHANCED OPTIONS and the host's lobby: AI DRIVER; options.txt ai_driver = new |
+   classic, or INSANE_AI_DRIVER; classic, the game's own, by default). For every difficulty, in single-player and network races alike.
 
    The game's AI (0x4447d0, each AI car each step) keeps its route (an A* search over the map's
    256-unit grid: points at its AI data +0x8e4 + 12 i, i = 1..count (+0x20f0)), picks the point to
@@ -149,9 +149,17 @@ static void ahead(const V3 *r, int n, V3 from, double d, double *turn, double *c
 static int ai_hook(CPU *c)
 {
     int s = (int)R32(c->esp + 4);
-    if (on < 0) {
+    static double checked;
+    if (on < 0 || now_ms() - checked > 1000) {      /* (the menus' AI DRIVER line can change it) */
+        int was = on;
+        checked = now_ms();
         const char *e = getenv("INSANE_AI_DRIVER");
         on = !strcasecmp(e ? e : option_str("ai_driver", "classic"), "new");
+        if (was >= 0) {
+            if (on != was)
+                LOG(LOG_ALWAYS, "aidriver: ai_driver = %s", on ? "new" : "classic");
+            goto checked_now;
+        }
         ailog = getenv("INSANE_AI_LOG") != NULL;
         k_look = atof(option_str("ai_look", "1"));
         k_corner = atof(option_str("ai_corner", "1"));
@@ -163,6 +171,7 @@ static int ai_hook(CPU *c)
             LOG(LOG_ALWAYS, "aidriver: the new AI driver drives the AI cars (ai_driver = new; look %.2f corner %.2f brake %.2f)",
                 k_look, k_corner, k_brake);
     }
+checked_now:
     F_004447d0_orig(c);
     if (!on || s < 0 || s >= MAX_CARS || deterministic)
         return 1;
