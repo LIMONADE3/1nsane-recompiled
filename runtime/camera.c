@@ -239,9 +239,15 @@ static int orbit_step(CPU *c)
         base[k] = (int32_t)R32(obj + 0x30 + 4 * (uint32_t)k);
     base_ang[0] = RF32(obj + 0x48) - h;
     base_ang[1] = RF32(obj + 0x4c) - r;
+    /* Everything is worked out as offsets from the car, put back by wrapping addition as the game's
+       own coordinates do: near the edge of a map (±32768) a camera past it wrapped round, and a sum
+       in plain numbers overflowed (the camera flew to the map's middle, high up, for a step). */
+    uint32_t car[3];
+    for (int k = 0; k < 3; k++)
+        car[k] = R32(tgt + 4 * (uint32_t)k);
     double dist = 0;
     for (int k = 0; k < 3; k++) {
-        double d = ((double)(int32_t)R32(tgt + 4 * (uint32_t)k) - base[k]) / 65536.0;
+        double d = (int32_t)(car[k] - (uint32_t)base[k]) / 65536.0;
         dist += d * d;
     }
     dist = sqrt(dist);
@@ -252,44 +258,32 @@ static int orbit_step(CPU *c)
     if (p < -1.3) p = -1.3;
     /* the camera looks along (-cos p sin a, sin p, -cos p cos a) (0x480790): it stands that far back
        from the car along it */
-    double pos[3] = {(int32_t)R32(tgt) / 65536.0 + dist * cos(p) * sin(a),
-                     (int32_t)R32(tgt + 4) / 65536.0 - dist * sin(p),
-                     (int32_t)R32(tgt + 8) / 65536.0 + dist * cos(p) * cos(a)};
+    double off[3] = {dist * cos(p) * sin(a), -dist * sin(p), dist * cos(p) * cos(a)};
     /* not under the ground (the game's own floor for a camera: 0x401000(x, z), the ground's height
        there, plus the camera's +0x64, as the chase keeps it): where the swing would put it under a
        slope or a bank, it comes in along the line towards the car instead, as far as it must, and
        only lifted (still looking at the car) when even close in it would be under. Lifting it where
-       it stood took it high over a steep bank: the camera jumped far away for a moment. */
-    double car[3];
-    for (int k = 0; k < 3; k++)
-        car[k] = (int32_t)R32(tgt + 4 * (uint32_t)k) / 65536.0;
-    double margin = (int32_t)R32(obj + 0x64) / 65536.0, f = 1.0;
+       it stood took it high over a steep bank. */
+    double margin = (int32_t)R32(obj + 0x64) / 65536.0, f = 1.0, y = 0;
     int lifted = 0;
     for (;; f -= 0.1) {
-        double x = car[0] + (pos[0] - car[0]) * f, z = car[2] + (pos[2] - car[2]) * f;
-        double y = car[1] + (pos[1] - car[1]) * f;
-        double fl = (int32_t)guest_call(c, 0x401000u, 2, (uint32_t)lrint(x * 65536.0), (uint32_t)lrint(z * 65536.0)) / 65536.0 + margin;
+        put[0] = (int32_t)(car[0] + (uint32_t)(int32_t)lrint(off[0] * f * 65536.0));
+        put[2] = (int32_t)(car[2] + (uint32_t)(int32_t)lrint(off[2] * f * 65536.0));
+        y = off[1] * f;                         /* (above the car) */
+        double fl = (int32_t)(guest_call(c, 0x401000u, 2, (uint32_t)put[0], (uint32_t)put[2]) - car[1]) / 65536.0 + margin;
         if (y >= fl || f < 0.25) {
             if (y < fl) {
-                if (fl - car[1] > dist)         /* (never above the car by more than the distance) */
-                    fl = car[1] + dist;
-                y = fl;
+                y = fl > dist ? dist : fl;      /* (never above the car by more than the distance) */
                 lifted = 1;
             }
-            pos[0] = x, pos[1] = y, pos[2] = z;
             break;
         }
     }
-    for (int k = 0; k < 3; k++)
-        put[k] = (int32_t)lrint(pos[k] * 65536.0);
+    put[1] = (int32_t)(car[1] + (uint32_t)(int32_t)lrint(y * 65536.0));
     for (int k = 0; k < 3; k++)
         W32(obj + 0x30 + 4 * (uint32_t)k, (uint32_t)put[k]);
-    if (lifted) {                       /* still looking at the car */
-        double v[3];
-        for (int k = 0; k < 3; k++)
-            v[k] = car[k] - pos[k];
-        WF32(obj + 0x4c, (float)atan2(v[1], sqrt(v[0] * v[0] + v[2] * v[2])));
-    }
+    if (lifted)                         /* still looking at the car */
+        WF32(obj + 0x4c, (float)atan2(-y, f * sqrt(off[0] * off[0] + off[2] * off[2])));
     orbit_cam = obj;
     have_base = 1;
     return 1;
@@ -305,7 +299,7 @@ static double far_by(const int32_t *a, const int32_t *b)
 {
     double m = 0;
     for (int k = 0; k < 3; k++) {
-        double d = ((double)a[k] - b[k]) / 65536.0;
+        double d = (int32_t)((uint32_t)a[k] - (uint32_t)b[k]) / 65536.0;
         m += d * d;
     }
     return sqrt(m);
