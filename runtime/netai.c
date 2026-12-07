@@ -643,8 +643,33 @@ static int client_game_start_hook(CPU *c)
 }
 
 /* 0x440530: this computer's car's state to the server; on the host the AI cars' too */
+/* How often each computer sends its cars' states (net_rate = states a second; 0: the game's own).
+   The game sends every 125 ms (62 on its fastest connection setting: 0x46c9b0 sets the sending
+   interval 0x4c4d6c and the receiving one 0x4c4d70), and every computer runs its own physics for the
+   other computers' cars between those, snapping each back to where its owner has it when a state
+   comes in (0x48a4b0: placed, then run on to now). A car snapped into this computer's car pushes it:
+   the AI cars, which the host drives, shoved the joiner's car, and his car's own pushes on them were
+   undone by the next state. Sent more often, each snap is smaller and the two computers agree more
+   on where the cars touch. Both computers need it (each sets its own two intervals). */
+static int net_rate_ms(void)
+{
+    static int ms = -1;
+    if (ms < 0) {
+        int r = atoi(option_str("net_rate", "30"));
+        ms = r <= 0 ? 0 : 1000 / (r < 8 ? 8 : r > 60 ? 60 : r);
+        if (ms)
+            LOG(LOG_ALWAYS, "netai: car states sent and taken every %d ms (net_rate)", ms);
+    }
+    return ms;
+}
+
 static int state_send_hook(CPU *c)
 {
+    int ms = net_rate_ms();
+    if (ms && !sending_ai) {
+        W32(0x4c4d6cu, (uint32_t)ms);
+        W32(0x4c4d70u, (uint32_t)ms);
+    }
     if (sending_ai)
         return 0;                       /* one of the calls below: the function as it is */
     uint32_t before = R32(STATE_SENT_AT);

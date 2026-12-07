@@ -91,6 +91,7 @@ const char *port_option_help(const char *key)
         {"net_ai", "net_ai: 0 to 15 (AI cars added to the network races this computer hosts, up to 16 cars with the people; set in the lobby's game options too)"},
         {"net_ai_difficulty", "net_ai_difficulty: novice, intermediate, advanced, expert or insane (how well the network races' AI cars drive)"},
         {"net_ai_class", "net_ai_class: free (any class), class (the class of the host's car) or same (the host's own car)"},
+        {"net_rate", "net_rate: how many times a second each computer sends its cars' positions in network races (8-60, default 30; 0: the original game's 8). Higher: smaller corrections, fairer collisions between people's cars and the AI. Set it the same on every computer"},
         {"net_objects", "net_objects: loose (fences, signs and other movable objects can be knocked over in network races; each computer moves its own) or fixed (the original game: they stand like walls)"},
         {"hud_fps", "hud_fps: 30 (how many times a second the race HUD's checkpoint panel flash steps, at its 60 fps pace whatever the frame rate; 0: once a drawn frame, as the original)"},
         {"hud_flag_flash", "hud_flag_flash: off (the checkpoint panel flashes when the arrow gets a new target, not all the time while it points at something that moves, such as the flag carrier; on: as the original)"},
