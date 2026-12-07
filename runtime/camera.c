@@ -123,40 +123,69 @@ static int camera_hook(CPU *c)
    place the chase works from next step is the one the game left (the swing is not remembered), so
    the camera swings back when the head turn is let go, as the view did. OFF: as shipped. */
 static int orbit_on = -1;
+static double dead = -1;                /* camera_deadzone: the part of the head turn / rise left out */
 static uint32_t orbit_cam;
 static int32_t base[3], put[3];
 static int have_base;
 
-/* F7, the external view (camera 41, kind 0x83): it stands round the car at the car's heading plus
-   the head turn plus a turn of its own (0x21c70b4, which two of the game's keys step by 0.04 and
-   which stays), so the head turn swung it at most a quarter round and back. ON: the head turn turns
-   it instead, at up to half a turn a second (full deflection, the turn's 1.6), and it stays where
-   it is left for a second, then swings back behind the car: all the way round. The head rise is left as it was. */
-static int external_step(CPU *c)
+#define HEAD_FULL 1.6                   /* the head turn / rise at full deflection (0x45ed2c) */
+
+/* CAMERA DEADZONE (camera_deadzone, percent of the stick's travel, default 15): the head turn and
+   rise these cameras get start past it (a drifting right stick neither turns them nor keeps them
+   from swinging back), the rest of the travel stretched over the range. On top of the controller's
+   own dead zone (controller_deadzone), which is for both sticks and the steering too. */
+static float dz(float v)
 {
-    static double last;
-    double t = now_ms(), dt = last > 0 ? (t - last) / 1000.0 : 0;
-    last = t;
+    if (dead < 0) {
+        double d = atof(option_str("camera_deadzone", "15"));
+        dead = (d < 0 ? 0 : d > 90 ? 90 : d) / 100 * HEAD_FULL;
+    }
+    float m = fabsf(v);
+    if (m <= dead)
+        return 0;
+    float out = (float)((m - dead) / (HEAD_FULL - dead) * HEAD_FULL);
+    return v < 0 ? -out : out;
+}
+
+/* A camera that turns all the way round: the head turn turns it at up to half a turn a second
+   (full deflection), it stays where it is left for a second, then swings back behind the car, the
+   shorter way, most of it in a quarter second. */
+typedef struct { double turn, idle, last; } Spin;
+
+static double spin(Spin *s, float h)
+{
+    double t = now_ms(), dt = s->last > 0 ? (t - s->last) / 1000.0 : 0;
+    s->last = t;
     if (dt > 0.1)
         dt = 0.1;
-    static double idle;
-    float h = RF32(0x1c42490u);
-    double turn = RF32(0x21c70b4u);
-    if (fabsf(h) > 1e-2f) {
-        turn += h / 1.6 * M_PI * dt;
-        idle = 0;
-    } else if ((idle += dt) > 1.0 && turn != 0) {
-        /* a second untouched: back behind the car, the shorter way, most of it in a quarter second */
-        turn *= exp(-dt * 10.0);
-        if (fabs(turn) < 0.002)
-            turn = 0;
+    if (h != 0) {
+        s->turn += h / HEAD_FULL * M_PI * dt;
+        s->idle = 0;
+    } else if ((s->idle += dt) > 1.0 && s->turn != 0) {
+        s->turn *= exp(-dt * 10.0);
+        if (fabs(s->turn) < 0.002)
+            s->turn = 0;
     }
-    while (turn > M_PI) turn -= 2 * M_PI;
-    while (turn < -M_PI) turn += 2 * M_PI;
-    WF32(0x21c70b4u, (float)turn);
+    while (s->turn > M_PI) s->turn -= 2 * M_PI;
+    while (s->turn < -M_PI) s->turn += 2 * M_PI;
+    return s->turn;
+}
+
+/* F7, the external view (camera 41, kind 0x83): it stands round the car at the car's heading plus
+   the head turn plus a turn of its own (0x21c70b4, which two of the game's keys step by 0.04 and
+   which stays), so the head turn swung it at most a quarter round and back. ON: the head turn spins
+   it (spin(), into 0x21c70b4) instead: all the way round. */
+static int external_step(CPU *c)
+{
+    static Spin s;
+    float h = RF32(0x1c42490u), r = RF32(0x1ba668cu);
+    s.turn = RF32(0x21c70b4u);          /* (the game's keys still turn it too) */
+    WF32(0x21c70b4u, (float)spin(&s, dz(h)));
     WF32(0x1c42490u, 0.0f);             /* (not added to the view as well) */
+    WF32(0x1ba668cu, dz(r));
     F_00485d60_orig(c);
     WF32(0x1c42490u, h);
+    WF32(0x1ba668cu, r);
     return 1;
 }
 
@@ -181,16 +210,24 @@ static int object_step_hook(CPU *c)
         for (int k = 0; k < 3; k++)
             W32(obj + 0x30 + 4 * (uint32_t)k, (uint32_t)base[k]);
     have_base = 0;
+    /* the turn and rise the chase adds to its view: F5 (kind 0x6f) spins all the way round like F7;
+       the others swing with the head turn as it is (past the dead zone) */
+    static Spin heli;
+    float h0 = RF32(0x1c42490u), r0 = RF32(0x1ba668cu);
+    float h = kind == 0x6f ? (float)spin(&heli, dz(h0)) : dz(h0), r = dz(r0);
+    WF32(0x1c42490u, h);
+    WF32(0x1ba668cu, r);
     F_00485d60_orig(c);
-    float h = RF32(0x1c42490u), r = RF32(0x1ba668cu);
+    WF32(0x1c42490u, h0);
+    WF32(0x1ba668cu, r0);
     if (!(fabsf(h) > 1e-4f || fabsf(r) > 1e-4f))
         return 1;
     for (int k = 0; k < 3; k++)
         base[k] = (int32_t)R32(obj + 0x30 + 4 * (uint32_t)k);
-    double d[3], dist = 0;
+    double dist = 0;
     for (int k = 0; k < 3; k++) {
-        d[k] = ((double)(int32_t)R32(tgt + 4 * (uint32_t)k) - base[k]) / 65536.0;
-        dist += d[k] * d[k];
+        double d = ((double)(int32_t)R32(tgt + 4 * (uint32_t)k) - base[k]) / 65536.0;
+        dist += d * d;
     }
     dist = sqrt(dist);
     if (!(dist > 0.5))

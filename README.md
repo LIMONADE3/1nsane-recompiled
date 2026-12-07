@@ -85,9 +85,10 @@ options have AI CARS, AI SKILL and AI CLASS lines too); `net_ai_difficulty` (nov
 expert, insane) and `net_ai_class` (`free`, `class` = the host car's class, `same` = the host's car) set how
 they drive and what they drive; the host's computer drives them.
 The chase cameras (F5, F6) swing round the car when you turn or raise the view (head turn and
-rise), keeping the car in the middle, and the external view (F7) turns all the way round with
+rise), keeping the car in the middle, and helicopter 1 (F5) and the external view (F7) turn all the way round with
 the head turn, swinging back behind the car a second after you let go (`camera_orbit = on`, the default; `off`: the original, where
-the view only turns where the camera stands).
+the view only turns where the camera stands). `camera_deadzone` (percent, default 15) leaves a
+drifting right stick out of these cameras, so they still swing back.
 
 Cars' positions are sent 30 times a second in network races (`net_rate`, 8-60; `0` keeps the
 original game's 8): each computer runs the other computers' cars between those and corrects them
