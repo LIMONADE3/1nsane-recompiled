@@ -518,6 +518,43 @@ static int net_message_hook(CPU *c)
     return 1;
 }
 
+/* Brake and reverse lights of the cars other computers drive. The game sets a car's lit lamps
+   (+0x199c: a bit for each lamp of the .vht, +0x86c the brake lamps', +0x870 the reverse lamps') in its
+   physics step, which this computer only runs for its own and the AI's cars. A car moved by messages
+   gets its brake (+0x1b18) and gear (+0x19a0) from each state (0x48a84c) and then a lamp update
+   (0x4a4cd0) that does nothing for a car within 2048 units of the camera (0x4a4fd0 draws those, and
+   leaves the lamps alone). So here the near cars get the update too: the same lamp bits and the lamp
+   models' flags (bit 0: hidden), from the brake and the gear. */
+static int lamps_hook(CPU *c)
+{
+    uint32_t obj = ARG(0), ph = obj ? R32(obj + 0x98) : 0;
+    if (!ph || (int32_t)ARG(2) >= 0x8000000)
+        return 0;                       /* far cars: the game's own */
+    uint32_t n = R32(ph + 0x874), lit = R32(ph + 0x199c), brake = R32(ph + 0x86c), rev = R32(ph + 0x870);
+    if (n > 32)
+        return 0;
+    lit = R32(ph + 0x1b18) ? lit | brake : lit & ~brake;
+    lit = R32(ph + 0x19a0) == 7 ? lit | rev : lit & ~rev;
+    W32(ph + 0x199c, lit);
+    uint32_t night = R32(ph + 0x860);
+    for (uint32_t k = 0; k < n; k++) {
+        uint32_t lamp = R32(ph + 0x880 + 4 * k);
+        if (!lamp)
+            continue;
+        uint32_t f = R32(lamp + 0x54);
+        W32(lamp + 0x54, (lit & (1u << k) & ~night) ? f & ~1u : f | 1u);
+    }
+    uint32_t src = rev & ~night, cnt = R32(ph + 0x904);
+    if (cnt > 8)
+        cnt = 8;
+    for (uint32_t k = 0; k < cnt; k++) {    /* the reverse lamps' light sources */
+        uint32_t o = R32(ph + 0x948 + 4 * k);
+        if (o)
+            W32(o + 0x54, (lit & src) ? R32(o + 0x54) | 0x100u : R32(o + 0x54) & ~0x100u);
+    }
+    return 0;
+}
+
 /* 0x4403a0(from, to, message, length): a client's car state, left in its table of senders (0x1546dc0,
    0x24 bytes each: +0 from, +4 to, ...) for the server's player (1). The entry is made when the client
    takes in the 0x41 putting the server's car in its slot (0x43fb10); a player who joined during a race
@@ -920,6 +957,7 @@ void netai_init(void)
     hook_net_player_remove = player_remove_hook;
     hook_net_message = net_message_hook;
     hook_net_state_post = state_post_hook;
+    hook_net_lamps = lamps_hook;
     hook_net_server_own = server_own_hook;
     hook_cfg_read = cfg_read_hook;
     hook_net_state_send = state_send_hook;
