@@ -2099,3 +2099,12 @@ uint32_t port_cocreate(uint32_t clsid, uint32_t iid, uint32_t ppv)
     W32(ppv, l->obj);
     return 0;
 }
+
+/* hangwatch.c: whether the network's lock is free (1), held (0) */
+int dplay_lock_free(void)
+{
+    if (pthread_mutex_trylock(&L) != 0)
+        return 0;
+    pthread_mutex_unlock(&L);
+    return 1;
+}

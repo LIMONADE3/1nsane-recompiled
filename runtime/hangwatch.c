@@ -1,7 +1,7 @@
 /* Hang watch (a diagnostic, always on; it writes only when the game stops). A thread looks at the
    frame count twice a second; when no frame has been finished for 3 seconds it logs, as "hang:"
-   lines in last-run.log, where the game's thread is: the game code's calls under way, read from the
-   game's stack (each a return address just after a call instruction, innermost first), and its
+   lines in last-run.log, where each of the game's threads is: the game code's calls under way, read
+   from its stack (each a return address just after a call instruction, innermost first), and its
    registers. It logs again after 10 more seconds without a frame (the same calls: a loop or a wait
    in them; others: it is moving), and nothing more until frames come again. Loading a level can
    take 3 seconds too: a "hang:" line with frames coming again after it is that. */
@@ -28,16 +28,15 @@ static int is_return(uint32_t v)
     return 0;
 }
 
-static void report(const char *when)
+static const char *report_when;
+
+static void report_cpu(CPU *c, void *arg)
 {
-    CPU *c = main_cpu;
-    if (!c) {
-        LOG(LOG_ALWAYS, "hang: %s: no game thread", when);
-        return;
-    }
+    (void)arg;
+    const char *when = report_when;
     uint32_t esp = c->esp, hi = c->stack_hi;
-    LOG(LOG_ALWAYS, "hang: %s: frame %lu, esp %08x eax %08x ecx %08x edx %08x ebx %08x ebp %08x esi %08x edi %08x ret %08x",
-        when, frame_count, esp, c->eax, c->ecx, c->edx, c->ebx, c->ebp, c->esi, c->edi, c->ret);
+    LOG(LOG_ALWAYS, "hang: %s: thread %d%s, frame %lu, esp %08x eax %08x ecx %08x edx %08x ebx %08x ebp %08x esi %08x edi %08x ret %08x",
+        when, c->thread_index, c == main_cpu ? " (the game's)" : "", frame_count, esp, c->eax, c->ecx, c->edx, c->ebx, c->ebp, c->esi, c->edi, c->ret);
     char line[1024];
     size_t o = 0;
     int n = 0;
@@ -54,7 +53,21 @@ static void report(const char *when)
         n++;
     }
     line[o] = 0;
-    LOG(LOG_ALWAYS, "hang: %s: calls (return address(function called); * through a pointer):%s", when, line);
+    LOG(LOG_ALWAYS, "hang: %s: thread %d calls (return address(function called); * through a pointer):%s", when,
+        c->thread_index, line);
+}
+
+int cpu_each(void (*fn)(CPU *c, void *arg), void *arg);
+int dplay_lock_free(void);
+
+/* every thread of the game's (a thread waiting on a lock another holds: the other's calls show where
+   that one is) */
+static void report(const char *when)
+{
+    report_when = when;
+    if (!cpu_each(report_cpu, NULL))
+        LOG(LOG_ALWAYS, "hang: %s: no game thread", when);
+    LOG(LOG_ALWAYS, "hang: %s: the network's lock is %s", when, dplay_lock_free() ? "free" : "held");
 }
 
 static void *watch(void *arg)
