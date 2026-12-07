@@ -29,6 +29,7 @@
    - when the race ends (0x48d810), the server's player count goes back to the people.
 
    INSANE_NET_LOG=1 logs what is done (lines "netai: ..."). */
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -518,6 +519,46 @@ static int net_message_hook(CPU *c)
     return 1;
 }
 
+/* The host's two message handlers each take a lock: the server's (0x490c10, its lock 0x21c79a0) and
+   its own client's (0x441540, 0x154a9c0), and each can call the other while holding its own: the
+   server answering the host's client hands the answer straight to the client (0x4846d0 ->
+   0x441540), and the client answering a message (from the server's queue pump, on the server's
+   thread) sends straight to the server (0x483ad0 -> 0x490c10). Two threads doing that at once each
+   held one lock and waited for the other: the host froze for good (hang watch, 2026-12-07: the
+   game's thread in the server's handler waiting for the client's lock, the server's thread in the
+   client's handler waiting for the server's). With 30 states a second and AI cars it came within
+   minutes. Both handlers now run under one lock of ours, taken first (recursive: each calls the
+   other on the same thread), so the two can't be held the other way round. */
+static pthread_mutex_t handlers_lock;
+static pthread_once_t handlers_once = PTHREAD_ONCE_INIT;
+
+static void handlers_lock_init(void)
+{
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&handlers_lock, &a);
+    pthread_mutexattr_destroy(&a);
+}
+
+static int client_in_hook(CPU *c)
+{
+    pthread_once(&handlers_once, handlers_lock_init);
+    pthread_mutex_lock(&handlers_lock);
+    F_00441540_orig(c);
+    pthread_mutex_unlock(&handlers_lock);
+    return 1;
+}
+
+static int server_in_hook(CPU *c)
+{
+    pthread_once(&handlers_once, handlers_lock_init);
+    pthread_mutex_lock(&handlers_lock);
+    F_00490c10_orig(c);
+    pthread_mutex_unlock(&handlers_lock);
+    return 1;
+}
+
 /* Brake and reverse lights of the cars other computers drive. The game sets a car's lit lamps
    (+0x199c: a bit for each lamp of the .vht, +0x86c the brake lamps', +0x870 the reverse lamps') in its
    physics step, which this computer only runs for its own and the AI's cars. A car moved by messages
@@ -983,6 +1024,8 @@ void netai_init(void)
     hook_net_message = net_message_hook;
     hook_net_state_post = state_post_hook;
     hook_net_lamps = lamps_hook;
+    hook_net_client_in = client_in_hook;
+    hook_net_server_in = server_in_hook;
     hook_net_server_own = server_own_hook;
     hook_cfg_read = cfg_read_hook;
     hook_net_state_send = state_send_hook;

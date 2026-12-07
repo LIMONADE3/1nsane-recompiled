@@ -178,6 +178,8 @@ HOOKS = {
     0x48dfd0: 'net_player_remove',
     0x48eab0: 'net_server_own', # (entry): the queue pump runs one of the server's own messages
     0x4a4cd0: 'net_lamps',      # (car object, ?, its distance from the camera 16.16): the far cars' lamp update (the remote cars', too)
+    0x441540: 'net_client_in',  # (message, length): a message from the server for this computer's client, under its lock 0x154a9c0
+    0x490c10: 'net_server_in',  # (message, length, ...): a message for the server, under its lock 0x21c79a0
     0x4403a0: 'net_state_post', # (from, to, message, length): a client's car state put out for the server (once, 0x440767)
     0x46ad30: 'net_message',   # (message, ...): a client takes in a server message (0x42: a player left)  # (slot): a player out of the server's list, the later ones move up
     0x440530: 'net_state_send',
