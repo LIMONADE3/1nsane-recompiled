@@ -90,7 +90,7 @@ const char *port_option_help(const char *key)
                        "tracing) or volumetric (the beams seen in the air too, and in smoke and dust)"},
         {"font", "font: original (the game's picture of its letters, stretched), 1nsanefont (drawn sharp from 1nsaneFont, made "
                  "to match the game's letters) or mirabel (drawn sharp from Mirabel Gothish, which 1nsaneFont is made from)"},
-        {"camera_orbit", "camera_orbit: on (the chase cameras, F5 and F6, swing round the car with the head turn and rise, the car kept in the middle) or off (as the original: the view turns where the camera stands)"},
+        {"camera_orbit", "camera_orbit: on (the chase cameras, F5 and F6, swing round the car with the head turn and rise, the car kept in the middle; F7, the external view, turns all the way round with the head turn and stays where it is left) or off (as the original: the view turns where the camera stands)"},
         {"net_ai", "net_ai: 0 to 15 (AI cars added to the network races this computer hosts, up to 16 cars with the people; set in the lobby's game options too)"},
         {"net_ai_difficulty", "net_ai_difficulty: novice, intermediate, advanced, expert or insane (how well the network races' AI cars drive)"},
         {"net_ai_class", "net_ai_class: free (any class), class (the class of the host's car) or same (the host's own car)"},

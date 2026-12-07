@@ -117,7 +117,7 @@ static int camera_hook(CPU *c)
    object step 0x485d60) follow the car from behind and look at it (0x480790: yaw and pitch from the
    camera to the car's place, 0x21c6bc4), then add the head turn (0x1c42490) to the yaw and the head
    rise (0x1ba668c) to the pitch: turning the head only turns the view where it stands, and the car
-   slides out of the picture. ON: the camera is moved round the car instead, on the line through the
+   slides out of the picture. ON: the camera is moved round the car instead (and F7 turns all the way round: external_step), on the line through the
    car's place along the view those angles give, at the distance it was: the car stays in the middle
    and the camera swings round it (up and over it with the head rise, never under the ground). The
    place the chase works from next step is the one the game left (the swing is not remembered), so
@@ -127,16 +127,43 @@ static uint32_t orbit_cam;
 static int32_t base[3], put[3];
 static int have_base;
 
+/* F7, the external view (camera 41, kind 0x83): it stands round the car at the car's heading plus
+   the head turn plus a turn of its own (0x21c70b4, which two of the game's keys step by 0.04 and
+   which stays), so the head turn swung it at most a quarter round and back. ON: the head turn turns
+   it instead, at up to half a turn a second (full deflection, the turn's 1.6), and it stays where
+   it is left: all the way round. The head rise is left as it was. */
+static int external_step(CPU *c)
+{
+    static double last;
+    double t = now_ms(), dt = last > 0 ? (t - last) / 1000.0 : 0;
+    last = t;
+    if (dt > 0.1)
+        dt = 0.1;
+    float h = RF32(0x1c42490u);
+    if (fabsf(h) > 1e-3f) {
+        double turn = RF32(0x21c70b4u) + h / 1.6 * M_PI * dt;
+        while (turn > M_PI) turn -= 2 * M_PI;
+        while (turn < -M_PI) turn += 2 * M_PI;
+        WF32(0x21c70b4u, (float)turn);
+    }
+    WF32(0x1c42490u, 0.0f);             /* (not added to the view as well) */
+    F_00485d60_orig(c);
+    WF32(0x1c42490u, h);
+    return 1;
+}
+
 static int object_step_hook(CPU *c)
 {
     uint32_t obj = R32(c->esp + 4);
     if (!obj || obj != R32(0x1bf2244u))
         return 0;
     uint8_t kind = R8(obj + 0x61);
-    if (kind < 0x6f || kind > 0x71)
-        return 0;
     if (orbit_on < 0)
         orbit_on = strcasecmp(option_str("camera_orbit", "on"), "off") != 0;
+    if (kind == 0x83 && orbit_on)
+        return external_step(c);
+    if (kind < 0x6f || kind > 0x71)
+        return 0;
     uint32_t tgt = R32(0x21c6bc4u);
     if (!orbit_on || !tgt)
         return 0;
