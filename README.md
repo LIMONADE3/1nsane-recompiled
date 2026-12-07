@@ -86,7 +86,7 @@ expert, insane) and `net_ai_class` (`free`, `class` = the host car's class, `sam
 they drive and what they drive; the host's computer drives them.
 The chase cameras (F5, F6) swing round the car when you turn or raise the view (head turn and
 rise), keeping the car in the middle, and the external view (F7) turns all the way round with
-the head turn and stays where you leave it (`camera_orbit = on`, the default; `off`: the original, where
+the head turn, swinging back behind the car a second after you let go (`camera_orbit = on`, the default; `off`: the original, where
 the view only turns where the camera stands).
 
 Cars' positions are sent 30 times a second in network races (`net_rate`, 8-60; `0` keeps the

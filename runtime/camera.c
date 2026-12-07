@@ -131,7 +131,7 @@ static int have_base;
    the head turn plus a turn of its own (0x21c70b4, which two of the game's keys step by 0.04 and
    which stays), so the head turn swung it at most a quarter round and back. ON: the head turn turns
    it instead, at up to half a turn a second (full deflection, the turn's 1.6), and it stays where
-   it is left: all the way round. The head rise is left as it was. */
+   it is left for a second, then swings back behind the car: all the way round. The head rise is left as it was. */
 static int external_step(CPU *c)
 {
     static double last;
@@ -139,13 +139,21 @@ static int external_step(CPU *c)
     last = t;
     if (dt > 0.1)
         dt = 0.1;
+    static double idle;
     float h = RF32(0x1c42490u);
-    if (fabsf(h) > 1e-3f) {
-        double turn = RF32(0x21c70b4u) + h / 1.6 * M_PI * dt;
-        while (turn > M_PI) turn -= 2 * M_PI;
-        while (turn < -M_PI) turn += 2 * M_PI;
-        WF32(0x21c70b4u, (float)turn);
+    double turn = RF32(0x21c70b4u);
+    if (fabsf(h) > 1e-2f) {
+        turn += h / 1.6 * M_PI * dt;
+        idle = 0;
+    } else if ((idle += dt) > 1.0 && turn != 0) {
+        /* a second untouched: back behind the car, the shorter way, most of it in a quarter second */
+        turn *= exp(-dt * 10.0);
+        if (fabs(turn) < 0.002)
+            turn = 0;
     }
+    while (turn > M_PI) turn -= 2 * M_PI;
+    while (turn < -M_PI) turn += 2 * M_PI;
+    WF32(0x21c70b4u, (float)turn);
     WF32(0x1c42490u, 0.0f);             /* (not added to the view as well) */
     F_00485d60_orig(c);
     WF32(0x1c42490u, h);
