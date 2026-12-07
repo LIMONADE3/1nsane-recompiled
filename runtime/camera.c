@@ -23,6 +23,7 @@
    22 (Ant: "the camera doesn't save in free roam"): there the chosen camera replaces 22 where the
    race sets it up (0x45db76). The line is on DISPLAY OPTIONS, in the menus and in the pause menu (prompts.c
    adds it to the scripts). Off in --test runs unless INSANE_ENHANCED, like the Enhanced options. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -110,6 +111,84 @@ static int camera_hook(CPU *c)
     return 0;
 }
 
+/* ------------------------------------------------------------------ orbiting chase cameras */
+/* CAMERA ORBIT (options.txt camera_orbit = on | off). The chase cameras (F5 helicopter 1, F6
+   helicopter 2, and the other one of their kind: the camera object's kinds 0x6f, 0x70, 0x71 in the
+   object step 0x485d60) follow the car from behind and look at it (0x480790: yaw and pitch from the
+   camera to the car's place, 0x21c6bc4), then add the head turn (0x1c42490) to the yaw and the head
+   rise (0x1ba668c) to the pitch: turning the head only turns the view where it stands, and the car
+   slides out of the picture. ON: the camera is moved round the car instead, on the line through the
+   car's place along the view those angles give, at the distance it was: the car stays in the middle
+   and the camera swings round it (up and over it with the head rise, never under the ground). The
+   place the chase works from next step is the one the game left (the swing is not remembered), so
+   the camera swings back when the head turn is let go, as the view did. OFF: as shipped. */
+static int orbit_on = -1;
+static uint32_t orbit_cam;
+static int32_t base[3], put[3];
+static int have_base;
+
+static int object_step_hook(CPU *c)
+{
+    uint32_t obj = R32(c->esp + 4);
+    if (!obj || obj != R32(0x1bf2244u))
+        return 0;
+    uint8_t kind = R8(obj + 0x61);
+    if (kind < 0x6f || kind > 0x71)
+        return 0;
+    if (orbit_on < 0)
+        orbit_on = strcasecmp(option_str("camera_orbit", "on"), "off") != 0;
+    uint32_t tgt = R32(0x21c6bc4u);
+    if (!orbit_on || !tgt)
+        return 0;
+    /* where the chase left it last step, if the swing is still where it was put */
+    if (have_base && orbit_cam == obj && (int32_t)R32(obj + 0x30) == put[0] && (int32_t)R32(obj + 0x34) == put[1] &&
+        (int32_t)R32(obj + 0x38) == put[2])
+        for (int k = 0; k < 3; k++)
+            W32(obj + 0x30 + 4 * (uint32_t)k, (uint32_t)base[k]);
+    have_base = 0;
+    F_00485d60_orig(c);
+    float h = RF32(0x1c42490u), r = RF32(0x1ba668cu);
+    if (!(fabsf(h) > 1e-4f || fabsf(r) > 1e-4f))
+        return 1;
+    for (int k = 0; k < 3; k++)
+        base[k] = (int32_t)R32(obj + 0x30 + 4 * (uint32_t)k);
+    double d[3], dist = 0;
+    for (int k = 0; k < 3; k++) {
+        d[k] = ((double)(int32_t)R32(tgt + 4 * (uint32_t)k) - base[k]) / 65536.0;
+        dist += d[k] * d[k];
+    }
+    dist = sqrt(dist);
+    if (!(dist > 0.5))
+        return 1;
+    double a = RF32(obj + 0x48), p = RF32(obj + 0x4c);
+    if (p > 1.3) p = 1.3;
+    if (p < -1.3) p = -1.3;
+    /* the camera looks along (-cos p sin a, sin p, -cos p cos a) (0x480790): it stands that far back
+       from the car along it */
+    double pos[3] = {(int32_t)R32(tgt) / 65536.0 + dist * cos(p) * sin(a),
+                     (int32_t)R32(tgt + 4) / 65536.0 - dist * sin(p),
+                     (int32_t)R32(tgt + 8) / 65536.0 + dist * cos(p) * cos(a)};
+    for (int k = 0; k < 3; k++)
+        put[k] = (int32_t)lrint(pos[k] * 65536.0);
+    /* not under the ground: the game's own floor for a camera (0x401000(x, z), its height there, plus
+       the camera's +0x64), as the chase keeps it */
+    int32_t floor_y = (int32_t)guest_call(c, 0x401000u, 2, (uint32_t)put[0], (uint32_t)put[2]) + (int32_t)R32(obj + 0x64);
+    if (put[1] < floor_y)
+        put[1] = floor_y;
+    for (int k = 0; k < 3; k++)
+        W32(obj + 0x30 + 4 * (uint32_t)k, (uint32_t)put[k]);
+    if (put[1] == floor_y) {           /* lifted: still looking at the car */
+        double v[3];
+        for (int k = 0; k < 3; k++)
+            v[k] = ((double)(int32_t)R32(tgt + 4 * (uint32_t)k) - put[k]) / 65536.0;
+        double hd = sqrt(v[0] * v[0] + v[2] * v[2]);
+        WF32(obj + 0x4c, (float)atan2(v[1], hd));
+    }
+    orbit_cam = obj;
+    have_base = 1;
+    return 1;
+}
+
 /* ------------------------------------------------------------------ the menu line */
 static uint32_t text_buf;
 
@@ -161,6 +240,7 @@ void camera_init(void)
     if (deterministic && !getenv("INSANE_ENHANCED"))
         return;                     /* the game as shipped: --test runs compare it */
     hook_camera_set = camera_hook;
+    hook_object_step = object_step_hook;
     prev_vars = hook_menu_vars;
     hook_menu_vars = vars_hook;
 }

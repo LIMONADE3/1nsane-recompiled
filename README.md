@@ -84,6 +84,10 @@ the races you host get N computer-driven cars, up to 16 cars with the people (th
 options have AI CARS, AI SKILL and AI CLASS lines too); `net_ai_difficulty` (novice, intermediate, advanced,
 expert, insane) and `net_ai_class` (`free`, `class` = the host car's class, `same` = the host's car) set how
 they drive and what they drive; the host's computer drives them.
+The chase cameras (F5, F6) swing round the car when you turn or raise the view (head turn and
+rise), keeping the car in the middle (`camera_orbit = on`, the default; `off`: the original, where
+the view only turns where the camera stands).
+
 Cars' positions are sent 30 times a second in network races (`net_rate`, 8-60; `0` keeps the
 original game's 8): each computer runs the other computers' cars between those and corrects them
 when one comes in, and smaller corrections make collisions between cars fairer. Set it the same on

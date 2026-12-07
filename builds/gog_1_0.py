@@ -85,6 +85,7 @@ HOOKS = {
     0x44dc00: 'layout_save',    # saves controller layout N to Data\N.ctl
     0x477020: 'define_axis',    # the menus' "press/move the control for ..." for an axis entry
     0x441cb0: 'control_axis',   # one axis of the layout in use -> its control value (a race's controls)
+    0x485d60: 'object_step',    # (object): one object's dynamics step, by its kind (+0x61): the chase cameras' among them (camera.c)
     0x44ddc0: 'camera_set',     # (camera, player): the race view's camera (start camera, camera.c)
     0x47cff0: 'menu_vars',      # links the menu variable table into a menu being loaded
     0x46cd00: 'game_start',     # a game starts: resets the wheel-scale cheat among others
