@@ -27,6 +27,10 @@ Options > Enhanced Options; the ones that can change mid-race are in the pause m
   light temporal upscaler; RENDER SCALE with AUTO; COLOUR PRECISION HIGH
 - Up to 15 opponents (16 cars), with points for every place in championships
 - Car classes reorganized, a STOCK CARS list, START CAMERA
+- Orbit cameras: the chase cameras (F5, F6) swing round the car with the right stick, keeping it
+  in the middle; helicopter 1 (F5) and the external view (F7) turn all the way round and swing back
+  behind the car a second after you let go (`camera_orbit`, `off` for the original;
+  `camera_deadzone`, percent, default 15, for a drifting stick)
 - Fan cars and maps loaded straight from their downloads (FAN CARS & MAPS), with fixes for the
   common problems in them
 - Keyboard and controller together, hot-plugging, rumble, controller button prompts and control
@@ -84,12 +88,6 @@ the races you host get N computer-driven cars, up to 16 cars with the people (th
 options have AI CARS, AI SKILL and AI CLASS lines too); `net_ai_difficulty` (novice, intermediate, advanced,
 expert, insane) and `net_ai_class` (`free`, `class` = the host car's class, `same` = the host's car) set how
 they drive and what they drive; the host's computer drives them.
-The chase cameras (F5, F6) swing round the car when you turn or raise the view (head turn and
-rise), keeping the car in the middle, and helicopter 1 (F5) and the external view (F7) turn all the way round with
-the head turn, swinging back behind the car a second after you let go (`camera_orbit = on`, the default; `off`: the original, where
-the view only turns where the camera stands). `camera_deadzone` (percent, default 15) leaves a
-drifting right stick out of these cameras, so they still swing back.
-
 Cars' positions are sent 30 times a second in network races (`net_rate`, 8-60; `0` keeps the
 original game's 8): each computer runs the other computers' cars between those and corrects them
 when one comes in, and smaller corrections make collisions between cars fairer. Set it the same on
