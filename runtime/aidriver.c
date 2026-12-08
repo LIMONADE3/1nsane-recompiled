@@ -91,7 +91,6 @@ static struct {
     V3 path_goal;                       /* to which goal, */
     double path_t;                      /* and when it was planned */
     V3 ext[32];                         /* the way on from that goal to the next one (to look past the gate) */
-    V3 ext_goal, gate_pt;               /* (that next goal; the point it went through this gate at) */
     int ext_n;
     uint32_t ext_from, last_tgt;        /* (for the gate it was planned from; the game's target last time, */
     V3 last_goal;                       /* and its goal) */
@@ -264,39 +263,13 @@ static void seq_note(uint32_t from, V3 at_from, uint32_t to, V3 at_to)
 }
 
 /* the next goal after target tgt at goal g (1), or 0 if not known well enough */
-/* the gates: the game's table of them (0x1c4a5c8, 0x4c bytes each: middle at +0, posts at +0xc and +0x18, all
-   16.16) and how many there are (0x1c0db34). A race goes through them in order, the last back round to the first. */
-#define GATES       0x1c4a5c8u
-#define GATE_SIZE   0x4cu
-#define GATE_COUNT  0x1c0db34u
-
-/* the game's mode (0x4c7f20). 1 and 2: a race through the gates in order (its own AI then takes a car's next gate,
-   participant +0x164); the others (jamboree, capture the flag, ...) choose their gate as they go (the nearest free
-   one, 0x443370), and which comes next is not known until it is there to see, so no looking past it then. */
-#define GAME_MODE   0x4c7f20u
-
-/* the modes that go through the gates in order: 1 (Hawaii's checkpoint race logged mode 1) and 2 */
-static int gates_in_order(void) { uint32_t m = R32(GAME_MODE); return m == 1 || m == 2; }
-
 static int seq_next(uint32_t tgt, V3 g, V3 *next)
 {
-    if (!gates_in_order())
-        return 0;
-    /* what the cars have been seen to do comes first (a mode that goes round some other way, say) */
     for (int i = 0; i < NSEQ; i++)
         if (seq[i].from == tgt && seq[i].seen >= 2 && hypw(seq[i].at_from.x - g.x, seq[i].at_from.z - g.z) < 150) {
             *next = seq[i].at_to;
             return 1;
         }
-    /* otherwise the next in the game's table, known from the start (the first cars round no longer find each gate
-       out by going through it, at the post) */
-    uint32_t cnt = R32(GATE_COUNT);
-    if (cnt >= 2 && cnt < 64 && tgt >= GATES && tgt < GATES + cnt * GATE_SIZE && (tgt - GATES) % GATE_SIZE == 0 &&
-        hypw(fx(tgt) - g.x, fx(tgt + 8) - g.z) < 150) {
-        uint32_t nt = GATES + ((tgt - GATES) / GATE_SIZE + 1) % cnt * GATE_SIZE;
-        *next = (V3){fx(nt), fx(nt + 4), fx(nt + 8)};
-        return 1;
-    }
     return 0;
 }
 
@@ -320,19 +293,6 @@ static float *gate_wide(uint32_t tgt, V3 at)
         return NULL;
     gates[fr].tgt = tgt, gates[fr].at = at, gates[fr].wide = 0;
     return &gates[fr].wide;
-}
-
-/* the posts of gate tgt (its +0xc and +0x18, 16.16), unwrapped round its middle; 0 when they do not look like posts */
-static int gate_posts(uint32_t tgt, double post[2][2])
-{
-    if (!tgt)
-        return 0;
-    double cx = fx(tgt), cz = fx(tgt + 8);
-    for (int k = 0; k < 2; k++)
-        post[k][0] = cx + wrapd(fx(tgt + 0xc + 12 * k) - cx), post[k][1] = cz + wrapd(fx(tgt + 0x14 + 12 * k) - cz);
-    double span = hypot(post[1][0] - post[0][0], post[1][1] - post[0][1]);
-    double mx = (post[0][0] + post[1][0]) / 2 - cx, mz = (post[0][1] + post[1][1]) / 2 - cz;
-    return span > 300 && span < 6000 && hypot(mx, mz) < 0.25 * span;
 }
 
 /* how fast it can go now and still get each bend ahead slowed for: at each point s along the route the bend's
@@ -399,12 +359,6 @@ static int track(int s, double t, V3 goal, double remain)
 #define TX_MAP          0x1be1050u
 
 static uint8_t th[65536], ts[65536];
-static uint8_t tdepth[65536];           /* the water's depth over a cell, in 16s (0: dry) */
-/* learning each surface's speed from the cars is off: what it learned was mostly noise (the same surface 1042 one
-   race and 1614 the next: corners, starts and slopes swamp it), and the physics' own values per ground type
-   (data\maps\<map>\<map>.tty: see dump_terrain) say nothing plain about speed. All ground the same; slopes, bumps and
-   deep water are what slow a car. */
-static const int surf_learning = 0;
 static uint32_t tmap_hash;
 static int tvalid;
 
@@ -421,8 +375,7 @@ static uint32_t map_hash(void)
 /* INSANE_AI_LOG=1 also writes the map's data to <user dir>/ai-terrain-<id>.bin (once a track: for working
    out why cars crawl somewhere): the three 256x256 byte maps (ground height in 16 units, surface type, and
    a third the cost function reads: 0x1bb70b0, 0x1b9668c, 0x1be1050), the game's cost tables (0x4c4900,
-   1024 bytes), the first AI car's data (0x900 bytes: its per-surface costs at +0x64 and +0x464) and (version 2)
-   the fine ground map the surface map is made from (0xedab28, 1024 x 1024 bytes).
+   1024 bytes), and the first AI car's data (0x900 bytes: its per-surface costs at +0x64 and +0x464).
    The file: "AITR", 4 bytes of version, then those in that order. */
 static void dump_terrain(void)
 {
@@ -439,10 +392,9 @@ static void dump_terrain(void)
     FILE *f = fopen(path, "wb");
     if (!f)
         return;
-    fwrite("AITR\2\0\0\0", 1, 8, f);
+    fwrite("AITR\1\0\0\0", 1, 8, f);
     static const struct { uint32_t at, n; } part[] = {
-        {TH_MAP, 65536}, {TS_MAP, 65536}, {TX_MAP, 65536}, {0x4c4900u, 1024}, {AI_DATA, 0x900},
-        {0xedab28u, 1024 * 1024}};   /* (v2: the fine ground map, 1024 x 1024: its low 4 bits the ground type) */
+        {TH_MAP, 65536}, {TS_MAP, 65536}, {TX_MAP, 65536}, {0x4c4900u, 1024}, {AI_DATA, 0x900}};
     for (unsigned k = 0; k < sizeof part / sizeof part[0]; k++) {
         uint8_t *b = malloc(part[k].n);
         if (!b)
@@ -453,18 +405,7 @@ static void dump_terrain(void)
         free(b);
     }
     fclose(f);
-    LOG(LOG_ALWAYS, "aidriver: wrote the map's data to %s (game mode %d: %s)", path, (int)R32(GAME_MODE),
-        gates_in_order() ? "gates in order, looks past the gate" : "no looking past the gate");
-    /* the map's ground types as the physics has them (read from data\maps\<map>\<map>.tty when it loads, by
-       0x45c500; the physics, 0x4a1460, indexes them by the ground under a wheel, the same number as the surface
-       map): drag (0x21c6bc8: a wheel's speed loses 1/2^it each contact; 0 none), the grip cap (0x21b4370) and grip
-       (0x21c58fc, 0x21c5d3c, 0x21c613c, 0x21c653c; 16.16), its flags (0x21c69fc) */
-    for (int k = 0; k < 16; k++)
-        LOG(LOG_ALWAYS, "aidriver: ground type %d: drag %d cap %.3f grip %.3f %.3f %.3f %.3f flags 0x%02x", k,
-            (int)R32(0x21c6bc8u + 4 * k), (int32_t)R32(0x21b4370u + 4 * k) / 65536.0,
-            (int32_t)R32(0x21c58fcu + 4 * k) / 65536.0, (int32_t)R32(0x21c5d3cu + 4 * k) / 65536.0,
-            (int32_t)R32(0x21c613cu + 4 * k) / 65536.0, (int32_t)R32(0x21c653cu + 4 * k) / 65536.0,
-            (unsigned)R8(0x21c69fcu + k));
+    LOG(LOG_ALWAYS, "aidriver: wrote the map's data to %s", path);
 }
 
 /* ---- the route planner (ai_route = new, the default with the new driver; INSANE_AI_ROUTE=game keeps the
@@ -571,17 +512,6 @@ static int route_new = 1;
 #define NCLIMB 11
 static float pen_tabs[NCLIMB][2][511];  /* [how steep it can climb][diagonal][rise in 16s + 255] */
 static float (*pen_tab)[511] = pen_tabs[3];
-/* how much slower water this deep (in 16s) makes a car of climb class k (power goes with climbing): up to
-   100 + 30 k deep none (Hawaii: cars went through 130 as fast as on land), then less and less to near stopped
-   170 deeper (a quick car gets through the deep hole between Hawaii's checkpoints 1 and 2, a slow one stalls) */
-static float wtabs[NCLIMB][64];
-static float *wtab = wtabs[3];
-
-static void set_class(int k)
-{
-    pen_tab = pen_tabs[k];
-    wtab = wtabs[k];
-}
 static int pen_ready;
 
 /* how steep a car of climb class k gets up: a grade of 0.2 + 0.1 k (k 0..10: 0.2 to 1.2). Cars differ (power,
@@ -614,11 +544,6 @@ static void plan_tables(void)
                 }
                 pen_tabs[k][dg][dh + 255] = (float)(pen > 40 ? 40 : pen);
             }
-    for (int k = 0; k < NCLIMB; k++)
-        for (int d = 0; d < 64; d++) {
-            double depth = d * 16.0, d0 = 100 + 30 * k;
-            wtabs[k][d] = depth <= d0 ? 1.0f : depth >= d0 + 170 ? 0.15f : (float)(1.0 - 0.85 * (depth - d0) / 170.0);
-        }
     pen_ready = 1;
 }
 
@@ -640,23 +565,13 @@ static void terrain_sync(void)
     if (!pen_ready)
         plan_tables();
     surf_load();
-    /* the water (0x1be1050: the water's surface in 16s where there is water, 0 elsewhere; th is the ground under
-       it). Cars on Hawaii went through water 130 deep about as fast as on land: only deeper slows them, and they
-       stop in deep water. */
-    for (uint32_t i = 0; i < 65536; i++) {
-        int w = (int)R8(TX_MAP + i), depth = w ? w - (int)th[i] : 0;
-        tdepth[i] = (uint8_t)(depth < 0 ? 0 : depth > 63 ? 63 : depth);
-    }
-    if (!surf_learning)
-        for (int i = 0; i < 256; i++)
-            sv_used[i] = 1.0f;
     plan_forget();
 }
 
 /* time (seconds, near enough) to drive from cell a to the next cell b (diag: the diagonal one) */
 static inline float etime(uint32_t a, uint32_t b, int diag)
 {
-    float va = sv_used[ts[a]] * wtab[tdepth[a]], vb = sv_used[ts[b]] * wtab[tdepth[b]];
+    float va = sv_used[ts[a]], vb = sv_used[ts[b]];
     float v = va < vb ? va : vb;
     return (diag ? 362.04f : 256.0f) / (v * 1000.0f) * (1.0f + pen_tab[diag][(int)th[b] - (int)th[a] + 255]);
 }
@@ -759,7 +674,7 @@ static float *flow_for(uint32_t goal)
         return NULL;
     last = t;
     int i = free_i >= 0 ? free_i : lru;
-    set_class(((goal >> 16) - 1) % NCLIMB);
+    pen_tab = pen_tabs[((goal >> 16) - 1) % NCLIMB];
     float *f = flow_compute(goal & 0xffff);
     if (!f)
         return NULL;
@@ -841,7 +756,7 @@ static int plan_s(V3 me, V3 goal, V3 *out, int max, double *len, int k)
 {
     k = k < 0 ? 0 : k >= NCLIMB ? NCLIMB - 1 : k;
     int n = plan_in(me, goal, out, max, len, k);
-    set_class(3);
+    pen_tab = pen_tabs[3];
     return n;
 }
 
@@ -851,7 +766,7 @@ static int plan_in(V3 me, V3 goal, V3 *out, int max, double *len, int k)
         return 0;
     int gx = cell_of(goal.x), gz = cell_of(goal.z), cx = cell_of(me.x), cz = cell_of(me.z);
     float *f = flow_for((uint32_t)(gz << 8 | gx) | (uint32_t)(k + 1) << 16);
-    set_class(k);
+    pen_tab = pen_tabs[k];
     if (!f || f[cz << 8 | cx] >= 1e29f)
         return 0;
     static uint32_t cells[720];
@@ -1004,7 +919,6 @@ checked_now:
     V3 from = me;                           /* where on the route it is (the route goes on from there) */
     uint32_t tgt = R32(p + 0x144);
     int nA = -1;                            /* (how many of r's points go to this goal; the rest: on past it) */
-    double gbend = 9;                       /* (how much the way turns where it goes through the gate) */
     if (car[s].last_tgt && tgt && tgt != car[s].last_tgt && hypw(goal.x - car[s].last_goal.x, goal.z - car[s].last_goal.z) > 150) {
         seq_note(car[s].last_tgt, car[s].last_goal, tgt, goal);
         /* through the gate: how far from its middle, sideways to the way it was going */
@@ -1039,19 +953,6 @@ checked_now:
         int pn = car[s].path_n;
         double off = 1e9;
         int seg = 0;
-        if (pn >= 2 && hypw(goal.x - car[s].path_goal.x, goal.z - car[s].path_goal.z) >= 150 && car[s].ext_n > 0 &&
-            hypw(goal.x - car[s].ext_goal.x, goal.z - car[s].ext_goal.z) < 150 && car[s].ext_n < 63) {
-            /* through the gate: the way on it had already planned past it (and steered by on the way in) is its way
-               now, from the point it went through the gate (planning again from where it is made a new way, a
-               new line, and it changed its mind right at the gate) */
-            car[s].path[0] = car[s].gate_pt;
-            memcpy(car[s].path + 1, car[s].ext, (size_t)car[s].ext_n * sizeof car[s].ext[0]);
-            car[s].path_n = pn = car[s].ext_n + 1;
-            car[s].path_goal = goal;
-            car[s].path_t = t;
-            car[s].ext_n = 0;
-            car[s].ext_from = 0;
-        }
         if (pn >= 2 && hypw(goal.x - car[s].path_goal.x, goal.z - car[s].path_goal.z) < 150) {
             memcpy(pth, car[s].path, (size_t)pn * sizeof pth[0]);
             unwrap(pth, pn, me);
@@ -1098,30 +999,20 @@ checked_now:
                 /* the inside line: the gate's point moved towards the inside of the turn from the way in to the way
                    on, by up to 3/4 of how far off its middle cars have got through it (the sharper the turn, the
                    more) */
-                /* the inside line, between the gate's posts: the game's gate (participant +0x144) holds its middle
-                   (+0) and, it looks, its two posts (+0xc, +0x18; 16.16 like a position). Used only when they look
-                   like posts (either side of the middle, a sensible way apart); the point it goes through is moved
-                   towards the inside of the turn, keeping 250 units off the post. Not otherwise (the width learned
-                   from where cars got through said nothing of where the posts are: they hit them). */
-                double post[2][2];
-                int ok = gate_posts(tgt, post);
-                if (tgt) {
-                    double cx = fx(tgt), cz = fx(tgt + 8);
-                    static uint32_t logged[NGATE];
-                    int seen = 0;
-                    for (int i = 0; i < NGATE && logged[i]; i++)
-                        seen |= logged[i] == tgt;
-                    if (ailog && !seen) {
-                        for (int i = 0; i < NGATE; i++)
-                            if (!logged[i]) {
-                                logged[i] = tgt;
-                                break;
-                            }
-                        LOG(LOG_ALWAYS, "aidriver: gate 0x%x middle %.0f %.0f %.0f posts? %.0f %.0f %.0f / %.0f %.0f %.0f "
-                            "(+0x30: %d %d %d): %s", (unsigned)tgt, cx, fx(tgt + 4), cz, fx(tgt + 0xc), fx(tgt + 0x10),
-                            fx(tgt + 0x14), fx(tgt + 0x18), fx(tgt + 0x1c), fx(tgt + 0x20), (int)R32(tgt + 0x30),
-                            (int)R32(tgt + 0x34), (int)R32(tgt + 0x38), ok ? "posts" : "not posts");
-                    }
+                float *w = gate_wide(tgt, goal);
+                V3 in = n >= 2 ? r[n - 2] : from, g = r[n - 1];
+                double ix = g.x - in.x, iz = g.z - in.z, il = hypot(ix, iz);
+                double ox = wrapd(nxt.x - g.x), oz = wrapd(nxt.z - g.z), ol = hypot(ox, oz);
+                if (w && *w > 20 && il > 1 && ol > 1) {
+                    double turn = wrap(yaw_of(ox, oz) - yaw_of(ix, iz));
+                    /* (no more than 150 units: cars go through a gate's count well wide of its posts, so how far off
+                       they got through says little of where the posts are, and at 3/4 of it they hit them) */
+                    double sh = fmin(0.4 * *w, 150) * fmin(1, fabs(turn) / 0.6);
+                    double px = -iz / il, pz = ix / il;     /* (sideways to the way in) */
+                    if (px * ox + pz * oz < 0)
+                        px = -px, pz = -pz;
+                    r[n - 1].x += px * sh;
+                    r[n - 1].z += pz * sh;
                 }
                 if (car[s].ext_from != tgt || car[s].ext_n == 0) {
                     V3 ep[32];
@@ -1129,7 +1020,6 @@ checked_now:
                     int m = plan_s(goal, nxt, ep, 32, &el, kcl);
                     car[s].ext_n = m > 0 ? m : 0;
                     car[s].ext_from = m > 0 ? tgt : 0;
-                    car[s].ext_goal = nxt;
                     if (m > 0)
                         memcpy(car[s].ext, ep, (size_t)m * sizeof ep[0]);
                 }
@@ -1140,35 +1030,6 @@ checked_now:
                     for (int i = 0; i < car[s].ext_n && n < 64; i++)
                         r[n++] = e[i];
                 }
-                /* where it goes through the gate: anywhere between the posts (250 off each), the point that makes
-                   the way from 1500 before the gate to 1500 after it shortest. A straight run through: wherever the
-                   straight line crosses, no swerve to the middle and nothing to brake for; a turn: the inside, as
-                   far as the posts let it. (Before: a point 600 in front lining it up, and the middle or near it:
-                   it swung over to the middle and braked to make the line, for nothing.) */
-                if (ok && nA >= 1) {
-                    V3 g = r[nA - 1];
-                    double cx = fx(tgt), cz = fx(tgt + 8);
-                    double p0x = g.x + post[0][0] - cx, p0z = g.z + post[0][1] - cz;
-                    double p1x = g.x + post[1][0] - cx, p1z = g.z + post[1][1] - cz;
-                    double ux = p1x - p0x, uz = p1z - p0z, ul = hypot(ux, uz);
-                    if (ul > 600) {
-                        ux /= ul, uz /= ul;
-                        double lg = route_len(r, nA, from);
-                        V3 A = along(r, nA, from, fmax(0, lg - 1500)), B = along(r, n, from, lg + 1500);
-                        double best = 1e18;
-                        V3 P = g;
-                        for (int k = 0; k <= 24; k++) {
-                            double q = 250 + (ul - 500) * k / 24.0;
-                            V3 c = {p0x + ux * q, g.y, p0z + uz * q};
-                            double d = hypot(c.x - A.x, c.z - A.z) + hypot(B.x - c.x, B.z - c.z);
-                            if (d < best)
-                                best = d, P = c;
-                        }
-                        r[nA - 1] = P;
-                        gbend = fabs(wrap(yaw_of(B.x - P.x, B.z - P.z) - yaw_of(P.x - A.x, P.z - A.z)));
-                    }
-                }
-                car[s].gate_pt = r[nA - 1];
             }
         } else {
             from = me;
@@ -1207,8 +1068,7 @@ checked_now:
             /* flat out on the flat (the ground a cell on the way it faces about level): what this surface lets it do */
             int cx = cell_of(me.x), cz = cell_of(me.z), ax = cell_of(me.x - sin(yaw) * 256), az = cell_of(me.z - cos(yaw) * 256);
             if (abs((int)th[az << 8 | ax] - (int)th[cz << 8 | cx]) * 16.0 / 256 < 0.08)
-                if (surf_learning)
-                    surf_learn(ts[cz << 8 | cx], speed / car[s].vtop, t);
+                surf_learn(ts[cz << 8 | cx], speed / car[s].vtop, t);
         }
         car[s].px = me.x, car[s].pz = me.z, car[s].py = me.y, car[s].pspeed = speed, car[s].have_pos = 1;
         stall = track(s, t, goal, left);
@@ -1252,14 +1112,13 @@ checked_now:
     /* where to aim: further on the faster it goes (speed is in units a step, 60 steps a second) */
     /* (on its own planned way further: it steers back onto the way gently, not at a point just ahead of it) */
     double look = (calm ? 150 + 10 * speed : rt != 'G' ? 500 + 50 * speed : 350 + 22 * speed) * k_look;
-    /* (on past the gate too when the way goes through it about straight: no aiming at the gate itself) */
-    V3 aim = along(r, nA > 0 && gbend > 0.25 ? nA : n, from, look);
+    V3 aim = along(r, nA > 0 ? nA : n, from, look);
     if (nA > 0 && nA < n && left < 0.4 * look) {
         /* the gate is nearer than it looks ahead: it aims between the gate and the way on past it, so it lines up for
            what comes next without cutting the gate */
         V3 g = r[nA - 1], past = along(r, n, from, look);
-        aim.x = g.x + 0.15 * (past.x - g.x);       /* (little: more and it cuts across the inside post) */
-        aim.z = g.z + 0.15 * (past.z - g.z);
+        aim.x = g.x + 0.25 * (past.x - g.x);
+        aim.z = g.z + 0.25 * (past.z - g.z);
     }
     if (rt != 'G' && !calm) {
         /* the planned way is a line through the cells, not the only way: it keeps its own line beside it (as far off
@@ -1268,12 +1127,8 @@ checked_now:
         double ox = me.x - from.x, oz = me.z - from.z, ol = hypot(ox, oz);
         if (ol > 500)
             ox *= 500 / ol, oz *= 500 / ol;
-        /* none of it at the gate: it goes back onto the way over the last 1800 units (kept to the gate, it went
-           through 400 to 550 off the middle, and the posts are 640 off it) */
-        double fade = nA > 0 ? fmin(1, fmax(0, (left - 300) / 1500)) : 1;
-        ox *= fade, oz *= fade;
         if (ol > 30) {
-            set_class(kcl);
+            pen_tab = pen_tabs[kcl];
             double w0, wc, base = line_cost(from, aim, &w0);
             static const double fr[4] = {1.0, 0.65, 0.35, 0.0};
             double f = 0;
@@ -1323,35 +1178,6 @@ checked_now:
             slow_to = fmin(slow_to, fmax(along_v, 0) + 0.5);   /* right behind: wait for a gap */
     }
 
-    /* the gate's posts: if the line to the aim point passes within 200 units of one (gates differ in width:
-       Hawaii's are 768 or 1280 wide), the aim moves away from it, more the nearer the post is */
-    if (on && rt != 'G') {
-        double post[2][2];
-        if (gate_posts(tgt, post)) {
-            for (int k = 0; k < 2; k++) {
-                double px = me.x + wrapd(post[k][0] - me.x), pz = me.z + wrapd(post[k][1] - me.z);
-                double ax = aim.x - me.x, az = aim.z - me.z, a2 = ax * ax + az * az;
-                if (a2 < 1)
-                    continue;
-                double u = ((px - me.x) * ax + (pz - me.z) * az) / a2;
-                if (u <= 0 || u > 1.2)
-                    continue;
-                double qx = me.x + u * ax, qz = me.z + u * az, d = hypot(qx - px, qz - pz);
-                if (d >= 200)
-                    continue;
-                double nx, nz;
-                if (d > 1)
-                    nx = (qx - px) / d, nz = (qz - pz) / d;
-                else {                          /* (dead on it: towards the gate's middle) */
-                    double gx = me.x + wrapd(fx(tgt) - me.x) - px, gz = me.z + wrapd(fx(tgt + 8) - me.z) - pz, gl = hypot(gx, gz);
-                    nx = gl > 1 ? gx / gl : 1, nz = gl > 1 ? gz / gl : 0;
-                }
-                double push = fmin((200 - d) / fmax(u, 0.25), 400);
-                aim.x += nx * push;
-                aim.z += nz * push;
-            }
-        }
-    }
     double want = wrap(yaw_of(aim.x - me.x, aim.z - me.z) - yaw);
     /* the game's turn round objects: what it steered beyond aiming at its point */
     double g_aim = wrap(yaw_of(gaim.x - me.x, gaim.z - me.z) - yaw);
