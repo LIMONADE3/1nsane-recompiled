@@ -138,13 +138,14 @@ static Setting settings[] = {
     {"MV_ENH_NETAI_I1", NULL, {0}, {0}},
     {"MV_ENH_NETAI_I2", NULL, {0}, {0}},
     {"MV_ENH_NETAI_I3", NULL, {0}, {0}},
+    {"MV_ENH_NETAI_I4", NULL, {0}, {0}},
 };
 static uint32_t texts[48];              /* program-memory buffers for the shown text */
 
 enum { S_WIDESCREEN, S_DISPLAY, S_VSYNC, S_AA, S_TEXTURES, S_RUMBLE, S_VIDEOS, S_MODS, S_LANGUAGE, S_DEPTH,
        S_RESOLUTION, S_INFO, S_PROMPTS, S_HINTS, S_C_CARS, S_C_MAPS, S_C_CHAMPS, S_C_GENERATOR, S_C_WIN, S_C_WHEELS, S_C_HEADS,
        S_C_BOXERS, S_C_GRIP, S_C_GRAVITY, S_C_SIZE, S_DRAWDIST, S_DISTFADE, S_OPPONENTS, S_SHADOWS, S_AO, S_REFL,
-       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_INFO2, S_AIDRIVER, S_NETAI, S_NETAI_SKILL, S_NETAI_CLASS, S_NETAI_I1, S_NETAI_I2, S_NETAI_I3,
+       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_INFO2, S_AIDRIVER, S_NETAI, S_NETAI_SKILL, S_NETAI_CLASS, S_NETAI_I1, S_NETAI_I2, S_NETAI_I3, S_NETAI_I4,
        NSETTINGS };
 
 /* ------------------------------------------------------------------ cheats */
@@ -335,8 +336,13 @@ static uint32_t setting_text(int i)
                 snprintf(t, sizeof t, "AI cars:\toff");
             else if (i == S_NETAI_I2)
                 snprintf(t, sizeof t, "AI skill:\t%s", settings[S_NETAI_SKILL].shown[current(S_NETAI_SKILL)]);
-            else
+            else if (i == S_NETAI_I3)
                 snprintf(t, sizeof t, "AI class:\t%s", settings[S_NETAI_CLASS].shown[current(S_NETAI_CLASS)]);
+            else {      /* (INSANE_AI_DRIVER wins over the setting, as in aidriver.c) */
+                const char *env = getenv("INSANE_AI_DRIVER");
+                snprintf(t, sizeof t, "AI driver:\t%s",
+                         env ? (strcasecmp(env, "new") ? "CLASSIC" : "NEW") : settings[S_AIDRIVER].shown[current(S_AIDRIVER)]);
+            }
         }
         show(i, t);
     } else if (i == S_RESOLUTION) {
@@ -428,7 +434,7 @@ static void setting_step(CPU *c, int i, int dir)
 SLOT(0) SLOT(1) SLOT(2) SLOT(3) SLOT(4) SLOT(5) SLOT(6) SLOT(7) SLOT(8) SLOT(9) SLOT(10) SLOT(11)
 SLOT(12) SLOT(13) SLOT(14) SLOT(15) SLOT(16) SLOT(17) SLOT(18) SLOT(19) SLOT(20) SLOT(21) SLOT(22)
 SLOT(23) SLOT(24) SLOT(25) SLOT(26) SLOT(27) SLOT(28) SLOT(29) SLOT(30) SLOT(31) SLOT(32) SLOT(33) SLOT(34)
-SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40) SLOT(41) SLOT(42) SLOT(43) SLOT(44) SLOT(45)
+SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40) SLOT(41) SLOT(42) SLOT(43) SLOT(44) SLOT(45) SLOT(46)
 static void (*const slot_fns[][3])(CPU *) = {
     {get_0, next_0, prev_0}, {get_1, next_1, prev_1}, {get_2, next_2, prev_2}, {get_3, next_3, prev_3},
     {get_4, next_4, prev_4}, {get_5, next_5, prev_5}, {get_6, next_6, prev_6}, {get_7, next_7, prev_7},
@@ -442,7 +448,7 @@ static void (*const slot_fns[][3])(CPU *) = {
     {get_35, next_35, prev_35}, {get_36, next_36, prev_36}, {get_37, next_37, prev_37},
     {get_38, next_38, prev_38}, {get_39, next_39, prev_39}, {get_40, next_40, prev_40},
     {get_41, next_41, prev_41}, {get_42, next_42, prev_42}, {get_43, next_43, prev_43},
-    {get_44, next_44, prev_44}, {get_45, next_45, prev_45}};
+    {get_44, next_44, prev_44}, {get_45, next_45, prev_45}, {get_46, next_46, prev_46}};
 _Static_assert(sizeof slot_fns / sizeof slot_fns[0] == NSETTINGS, "one slot per setting");
 
 /* ------------------------------------------------------------------ the game's lines with our steps
@@ -843,7 +849,7 @@ static char *patch_menu(const char *in)
 {
     const char *vis_mode = find_in_block(in, "block menu videoopmenu", "/select MV_VID_VISIBILITYRANGE");
     const char *vis_text = find_in_block(in, "block menu videoopmenu", "\"$MV_VID_VISIBILITYRANGE");
-    Edit e[8] = {
+    Edit e[10] = {
         {find_in_block(in, "block menu optionsmenu", "[ENTER: MA_BACK]"),
          "\tmp \"ENHANCED OPTIONS\" [ENTER: optionsmenu:out mainscr:out fomenucsik:out al10scr:in "
          "enhancedmenu:in enhancedmenu:run]\r\n"},
@@ -855,24 +861,39 @@ static char *patch_menu(const char *in)
         {script_end(in), page},
     };
     int ne = 6;
-    /* the host's lobby: AI cars, their skill and where their cars come from (GAME OPTIONS), and what
-       was chosen under the other settings on the lobby's info panel (netai.c); left out, alone, if
-       the lobby is not as expected */
+    /* the host's lobby. The AI lines are a menu of their own (AI OPTIONS in GAME OPTIONS, after the
+       game's menu for LOCATION, which it is copied from): ten rows in GAME OPTIONS and ten lines on
+       the lobby's info panel (each setting is shown there, not in the menu) would run into each other
+       and off the bottom of the screen. What was chosen under them (AI cars, skill, class, driver)
+       goes on the info panel (netai.c); left out, alone, if the lobby is not as expected */
     const char *lobby_opts = find_in_block(in, "block menu hostmenu2", "mp \"BACK\"");
     const char *lobby_info = next_line(find_in_block(in, "block text hostmenuinfo", "$MV_NET_MYADDRESS"));
-    if (lobby_opts && lobby_info) {
-        e[ne++] = (Edit){lobby_opts, "\tmp \"AI CARS\" /select MV_ENH_NETAI\r\n"
-                                     "\tmp \"AI SKILL\" /select MV_ENH_NETAI_SKILL\r\n"
-                                     "\tmp \"AI CLASS\" /select MV_ENH_NETAI_CLASS\r\n"
-                                     "\tmp \"AI DRIVER\" /select MV_ENH_AIDRIVER\r\n"};
+    const char *lobby_menu = strstr(in, "block menu hostmenu3");
+    if (lobby_opts && lobby_info && lobby_menu) {
+        e[ne++] = (Edit){lobby_opts, "\tmp \"AI OPTIONS\" [ENTER: hostmenu2:out hostmenuai:run]\r\n"};
+        e[ne++] = (Edit){lobby_menu,
+                         "block menu hostmenuai\r\n{\r\n"
+                         "\tpos 37 -72\r\n\ttab 50  50  100  50\r\n"
+                         "\tfont menu 7 selected 8 text 9 disabled 16\r\n"
+                         "\taction [ESC: MA_NET_SENDSETTINGS MA_BACK]\r\n"
+                         "\taction [MA_NET_EXITED: MA_NET_LEAVE MA_STORESETTINGS MA_BACK MA_BACK]\r\n"
+                         "\tmp \"AI CARS\" /select MV_ENH_NETAI\r\n"
+                         "\tmp \"AI SKILL\" /select MV_ENH_NETAI_SKILL\r\n"
+                         "\tmp \"AI CLASS\" /select MV_ENH_NETAI_CLASS\r\n"
+                         "\tmp \"AI DRIVER\" /select MV_ENH_AIDRIVER\r\n"
+                         "\tmp \"BACK\" [ENTER: ESC]\r\n"
+                         "\tblock state in\r\n\t\t{\r\n\t\tpos 100 -72\r\n\t\t}\r\n"
+                         "\tblock state out\r\n\t\t{\r\n\t\tpos 200 -72\r\n\t\t}\r\n}\r\n"};
         e[ne++] = (Edit){lobby_info, "\ttext \"$MV_ENH_NETAI_I1\"\r\n\ttext \"$MV_ENH_NETAI_I2\"\r\n"
-                                     "\ttext \"$MV_ENH_NETAI_I3\"\r\n"};
+                                     "\ttext \"$MV_ENH_NETAI_I3\"\r\n\ttext \"$MV_ENH_NETAI_I4\"\r\n"};
     }
     char *out = apply_edits(in, e, ne, "the menu script");
-    if (ne > 6) { /* three lines longer: the lobby's info panel up by 23 (a line is about 7) */
-        out = subst_block(out, "block text hostmenuinfo", "pos 25 55", "pos 25 32");
-        out = subst_block(out, "block text hostmenuinfo", "pos 100 55", "pos 100 32");
-        out = subst_block(out, "block text hostmenuinfo", "pos 200 55", "pos 200 32");
+    if (ne > 6) { /* four lines longer: the lobby's info panel up by 28 (a line is about 7), so that its
+                     last line is where it was; its first is still below GAME OPTIONS' last row (BACK, the
+                     seventh, ends at 12) */
+        out = subst_block(out, "block text hostmenuinfo", "pos 25 55", "pos 25 27");
+        out = subst_block(out, "block text hostmenuinfo", "pos 100 55", "pos 100 27");
+        out = subst_block(out, "block text hostmenuinfo", "pos 200 55", "pos 200 27");
     }
     /* VIDEO OPTIONS, a line longer: up by 10 (the menu, its panel, its settings' column), the panel
        taller */
