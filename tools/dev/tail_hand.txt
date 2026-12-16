@@ -1,0 +1,2 @@
+# Hand entries (cars the review could not plot: no body); tail_table.py adds them as they are
+rta              0.0    -7.0     0.0       0.0    -7.0     0.0   # Claude: glows on the trunk lid, moved onto the tail panel bars (car view checked)

@@ -1061,6 +1061,8 @@ static uint16_t copy_next[COPY_OBJS];   /* the grid's lists (index + 1; 0 the en
 static uint16_t copy_head[COPY_GRID * COPY_GRID];
 static uint32_t copy_pos[COPY_OBJS][3];  /* its place (16.16 units) and radius (units), kept */
 static double copy_rad[COPY_OBJS];
+static uint32_t copy_gem[COPY_OBJS];   /* its type when kept: the game frees and reuses some objects
+                                           mid-race (issues #1/#18), whose copies then go */
 static double copy_maxrad[COPY_GRID * COPY_GRID];    /* the biggest object's radius in a square, units */
 static int32_t copy_y[COPY_GRID * COPY_GRID][2];     /* its objects' lowest and highest place (16.16) */
 static uint32_t copy_set[2 * COPY_OBJS]; /* (open addressing: the objects in the list) */
@@ -1102,6 +1104,7 @@ static void copy_add(uint32_t obj)
             for (int a = 0; a < 3; a++)
                 copy_pos[ncopy][a] = R32(obj + OBJ_POS + 4 * (uint32_t)a);
             copy_rad[ncopy] = rad;
+            copy_gem[ncopy] = R32(obj + OBJ_TYPE);
             if (!copy_head[sq] || y < copy_y[sq][0])
                 copy_y[sq][0] = y;
             if (!copy_head[sq] || y > copy_y[sq][1])
@@ -1221,7 +1224,10 @@ static void far_copies(CPU *c)
                             continue;
                         if (test && hidden(p[0] / 256.0, p[2] / 256.0, rad / 256.0, (int32_t)copy_pos[i - 1][1] / 65536.0 + 2 * rad))
                             continue;           /* (AUTO: behind the ground before it) */
-                        FarMesh *fm = copy_mesh(R32(obj + OBJ_TYPE));
+                        if (R32(obj + OBJ_TYPE) != copy_gem[i - 1] || R32(obj + OBJ_POS) != copy_pos[i - 1][0] ||
+                            R32(obj + OBJ_POS + 4) != copy_pos[i - 1][1] || R32(obj + OBJ_POS + 8) != copy_pos[i - 1][2])
+                            continue;           /* not the map's object any more: freed, or reused elsewhere */
+                        FarMesh *fm = copy_mesh(copy_gem[i - 1]);
                         if (!fm || n >= INST_COPIES_MAX)
                             continue;
                         CopyRec *r = &copy_recs[n++];

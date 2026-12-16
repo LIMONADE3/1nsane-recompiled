@@ -1,0 +1,13 @@
+--- a/runtime/d3d7/vk.c
++++ b/runtime/d3d7/vk.c
+@@ -8003,6 +8003,10 @@
+             fx1 = (float)c->w;
+         } else if (c->ox > 0 && clear_widened) {
+             float mid = ui_x(c, (float)(q[0] + q[2]) / 2.0f), half = (float)(q[2] - q[0]) * c->sy * wide / 2.0f;
++            /* a projected view's clear goes where draw_impl put its draws (the in-car mirrors' depth clear,
++               issue #20: its picture kept the reflected world's depth outside the old place) */
++            if (ws_projected_view_depth > 0 && q[2] - q[0] < (int)c->lw)
++                mid += ((float)(q[0] + q[2]) * 0.5f - (float)c->lw * 0.5f) * c->sy * (wide - 1.0f);
+             fx0 = mid - half;
+             fx1 = mid + half;
+         } else {

@@ -69,6 +69,9 @@
 #define CAR_LOCKED      0x3cu
 #define CAR_UNAVAILABLE 0x3du
 #define CHAMPS          5
+#define PREVIEW_CAR     0x1c45518u      /* the vehicle screen's car object (+0x98 its physics record) [verified: 0x47cdb0] */
+#define PH_WHEELS       0x2b0u          /* physics record: wheels, each driven or not (+0x2d8, 4 bytes each) */
+#define PH_WHEEL_DRIVEN 0x2d8u
 #define CHAMP_SIZE      0x7f0u          /* championship records: +0 their letter */
 #define CHAMP_BONUS     0x778u          /* +0x778 the bonus car, +0x7c4 the 100% bonus car: car numbers, -1 none */
 #define CHAMP_BONUS100  0x7c4u
@@ -79,7 +82,7 @@
 #define ROW_TEXT_FLAGS  1u              /* a list row's flags: 1 shown (2 the chosen one, 4 greyed) */
 #define HEADING_WIDTH   52              /* a heading row's width in half dashes, to the edge of the list */
 
-static int enabled, active, oplog;
+static int enabled, active, oplog, log_drive;   /* log_drive: INSANE_DRIVE_LOG, each drive word worked out */
 typedef struct { uint8_t letter; int always; char name[32]; } Class;
 static Class classes[64];
 static int nclasses;
@@ -205,6 +208,7 @@ static void stock_power(void)
 void classes_init(void)
 {
     oplog = getenv("INSANE_OPP_LOG") != NULL;
+    log_drive = getenv("INSANE_DRIVE_LOG") != NULL;
     if ((deterministic && !getenv("INSANE_ENHANCED")) || !mods_active)
         return;
     enabled = 1;
@@ -654,8 +658,8 @@ void classes_pick_done(CPU *c)
      in that font would push the longer names into the menu beside it);
    - its FACTORY STATISTICS in the smaller font 18 (more lines fit beside the car): the game's
      words with the measured top speed and 0-100 km/h beside them, stability, the engine's power
-     against the stock cars', mass, drive and gears (the game's own MV_VSTAT_GEARS, unused as
-     shipped), and the car's ranks in its class;
+     against the stock cars', mass, drive (RWD added: issue #5) and gears (the game's own MV_VSTAT_GEARS, unused as
+     shipped), the car's ranks in its class, and its file name (issue #17);
    - the championship event screen "Class: <name>" under the car's name. */
 static int (*prev_open)(CPU *c), (*prev_vars)(CPU *c);
 static struct { char in[96]; uint32_t name; int tried; } served[4];
@@ -695,8 +699,9 @@ static const char stats_block[] =
     "\t\t\ttext \"Stability:\t$MV_VSTAT_STABILITY:statistics\"\r\n"
     "\t\t\ttext \"$MV_CS_POWER\"\r\n"
     "\t\t\ttext \"Mass:\t$MV_VSTAT_MASS KG\"\r\n"
-    "\t\t\ttext \"Drive:\t$MV_VSTAT_DRIVE:wheeldrive\t$MV_VSTAT_GEARS GEARS\"\r\n"
+    "\t\t\ttext \"Drive:\t$MV_CS_DRIVE\t$MV_VSTAT_GEARS GEARS\"\r\n"
     "\t\t\ttext \"$MV_CS_RANK\"\r\n"
+    "\t\t\ttext \"File:\t$MV_CS_FILE\"\r\n"
     "\t\t\tblock state in\r\n\t\t\t\t{\r\n\t\t\t\tpos -120 11\r\n\t\t\t\t}\r\n"
     "\t\t\tblock state out\r\n\t\t\t\t{\r\n\t\t\t\tpos -140 11\r\n\t\t\t\t}\r\n"
     "\t\t}\r\n";
@@ -825,7 +830,7 @@ static Entry *chosen_entry(void)
     return i < R32(GAME_CAR_COUNT) ? table_entry((const char *)gptr(reloc_cars + i * CAR_SIZE + CAR_FILE)) : NULL;
 }
 
-enum { V_CLASS, V_TOP, V_ACC, V_POWER, V_RANK, NVARS };
+enum { V_CLASS, V_TOP, V_ACC, V_POWER, V_RANK, V_DRIVE, V_FILE, NVARS };
 static uint32_t var_text[NVARS];
 
 static uint32_t var_now(int v)
@@ -851,6 +856,34 @@ static uint32_t var_now(int v)
             if (power_lo >= 0) snprintf(t, sizeof t, "Power:\t%.1f\tSTOCK %.1f-%.1f", e->power, power_lo, power_hi);
             else snprintf(t, sizeof t, "Power:\t%.1f", e->power);
         }
+        break;
+    case V_DRIVE: {
+        /* The game's MV_VSTAT_DRIVE (0x47cdb0 case 5, the preview car's physics record): every wheel of
+           the first two (the front) and of the last two driven: 4WD (AWD past 4 wheels), else FWD, its
+           list's only two-wheel word, so a rear-wheel-drive car showed FWD (issue #5). The same test,
+           with RWD when only the rear is driven. */
+        uint32_t veh = R32(PREVIEW_CAR), ph = veh ? R32(veh + 0x98) : 0;
+        int nw = ph ? (int)R32(ph + PH_WHEELS) : 0, front = 1, rear = 1;
+        if (!ph)
+            break;
+        for (int i = 0; i < nw && i < 32; i++)
+            if (!R32(ph + PH_WHEEL_DRIVEN + 4 * (uint32_t)i)) {
+                if (i < 2) front = 0;
+                if (i >= nw - 2) rear = 0;
+            }
+        snprintf(t, sizeof t, "%s", front && rear ? (nw < 5 ? "4WD" : "AWD") : rear && !front ? "RWD" : "FWD");
+        static uint32_t logged = ~0u;
+        if (log_drive && car != logged && (logged = car, 1))
+            LOG(LOG_ALWAYS, "classes: %s: %d wheels, front %s, rear %s: %s",
+                car < R32(GAME_CAR_COUNT) ? (const char *)gptr(reloc_cars + car * CAR_SIZE + CAR_FILE) : "?", nw,
+                front ? "driven" : "not", rear ? "driven" : "not", t);
+        break;
+    }
+    case V_FILE:
+        /* the car's file name (Data\Vehicles\<name>.idf), what the registry, replays and car_classes.txt use
+           (issue #17) */
+        if (car < R32(GAME_CAR_COUNT))
+            snprintf(t, sizeof t, "%.15s", (const char *)gptr(reloc_cars + car * CAR_SIZE + CAR_FILE));
         break;
     case V_RANK: {
         if (!e || e->top < 0 || car >= R32(GAME_CAR_COUNT))
@@ -881,9 +914,10 @@ static uint32_t var_now(int v)
 }
 
 #define VSLOT(n) METHOD(cs_var_##n, 0) { return var_now(n); }
-VSLOT(0) VSLOT(1) VSLOT(2) VSLOT(3) VSLOT(4)
-static void (*const var_fns[NVARS])(CPU *) = {cs_var_0, cs_var_1, cs_var_2, cs_var_3, cs_var_4};
-static const char *const var_names[NVARS] = {"MV_CS_CLASS", "MV_CS_TOP", "MV_CS_ACC", "MV_CS_POWER", "MV_CS_RANK"};
+VSLOT(0) VSLOT(1) VSLOT(2) VSLOT(3) VSLOT(4) VSLOT(5) VSLOT(6)
+static void (*const var_fns[NVARS])(CPU *) = {cs_var_0, cs_var_1, cs_var_2, cs_var_3, cs_var_4, cs_var_5, cs_var_6};
+static const char *const var_names[NVARS] = {"MV_CS_CLASS", "MV_CS_TOP", "MV_CS_ACC", "MV_CS_POWER", "MV_CS_RANK", "MV_CS_DRIVE",
+                                                   "MV_CS_FILE"};
 static uint32_t vars_first, vars_last;
 
 /* 0x47cff0(menu): ours in front of the variables linked into the menu */

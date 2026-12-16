@@ -67,6 +67,15 @@ endif
 
 all: build/1nsane$(EXE)
 
+# AntiStatic changes this game needs before the toolkit releases them (patches/antistatic, its README):
+# applied to the pinned copy once (a patch already in it is left alone); deleted when the game moves to
+# a release that has them
+AS_PATCHES = $(abspath $(wildcard patches/antistatic/*.patch))
+build/obj/as-patches.stamp: $(AS_PATCHES) | build/obj
+	for p in $(AS_PATCHES); do git -C $(ANTISTATIC) apply --reverse --check $$p 2>/dev/null || \
+	  git -C $(ANTISTATIC) apply $$p || exit 1; done
+	touch $@
+
 # (the translator rewrites only the files that change and touches gen/.translated at the end of every
 # run: that stamp is the rule's target, so an unchanged translation isn't redone at every make)
 gen/.translated: $(wildcard $(ANTISTATIC)/translator/*.py) $(BUILD_CFG)
@@ -86,7 +95,7 @@ build/obj/rt_%.o: runtime/%.c runtime/*.h $(AS_H) gen/funcs.h | build/obj
 build/obj/rt_netsock.o: runtime/netsock.c runtime/netsock.h | build/obj
 	$(CC) $(CFLAGS_COMMON) -O2 -Wall -Wextra -c $< -o $@
 
-build/obj/as_%.o: %.c runtime/port.h $(AS_H) gen/funcs.h | build/obj
+build/obj/as_%.o: %.c runtime/port.h $(AS_H) gen/funcs.h build/obj/as-patches.stamp | build/obj
 	$(CC) $(CFLAGS_RT) -c $< -o $@
 
 # Shaders: the toolkit's runtime/d3d7/shaders, their SPIR-V headers kept in its repository.
@@ -168,6 +177,13 @@ endif
 gen/car_classes_txt.h: assets/car_classes.txt gen/funcs.h
 	$(PY) -c "import sys; d = open(sys.argv[1], 'rb').read(); sys.stdout.buffer.write(b'static const char car_classes_txt[] = {%s,0};\n' % ','.join(map(str, d)).encode())" $< > $@
 build/obj/rt_classes.o: gen/car_classes_txt.h
+# The lamp table (HEADLIGHTS: each car's headlights; assets/lamps.txt, made by tools/dev/lamp_table.py)
+gen/lamps_txt.h: assets/lamps.txt gen/funcs.h
+	$(PY) -c "import sys; d = open(sys.argv[1], 'rb').read(); sys.stdout.buffer.write(b'static const char lamps_txt[] = {%s,0};\n' % ','.join(map(str, d)).encode())" $< > $@
+# and its tail lamps (assets/taillights.txt, made by tools/dev/tail_table.py)
+gen/taillights_txt.h: assets/taillights.txt gen/funcs.h
+	$(PY) -c "import sys; d = open(sys.argv[1], 'rb').read(); sys.stdout.buffer.write(b'static const char taillights_txt[] = {%s,0};\n' % ','.join(map(str, d)).encode())" $< > $@
+build/obj/rt_headlights.o: gen/lamps_txt.h gen/taillights_txt.h
 
 build/1nsane$(EXE): $(RT_OBJ) $(AS_OBJ) $(GEN_OBJ) $(EXTRA_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS)

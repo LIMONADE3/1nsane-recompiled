@@ -1,0 +1,43 @@
+diff --git a/runtime/d3d7/vk.c b/runtime/d3d7/vk.c
+index 35c87c3..3a22b41 100644
+--- a/runtime/d3d7/vk.c
++++ b/runtime/d3d7/vk.c
+@@ -2473,6 +2473,11 @@ static int screen_sized(const Surface *s)
+ /* Program x (its pixels) -> GPU x for things that keep their 4:3 shape (centred). */
+ static float ui_x(const GpuImg *c, float x) { return x * c->sy + c->ox; }
+ 
++/* A port's views whose bounds were projected by a widened camera (1NSANE's in-car mirrors: the glass's
++   corners through the race camera, 0x41cb20): while ws_projected_view_depth > 0, a widened view smaller
++   than the picture also moves its centre outward by the widening, to where that camera put it. */
++int ws_projected_view_depth;
++
+ /* The GPU image of a render target, res_scale times the surface's size; created from (and
+    refreshed after CPU writes to) memory; resized with its picture kept when the scale changes. */
+ static GpuImg *rt_sync(Surface *s)
+@@ -4087,9 +4092,13 @@ static void draw_impl(const D3DState *st, int prim, const SwVertex *v, int nv, c
+         if (place != 2)
+             bg_phase = 0;
+     }
+-    if (place == 1)
+-        half *= ws_aspect / (4.0f / 3.0f);
+-    else if (place == 2) {
++    int projected_view = place == 1 && ws_projected_view_depth > 0 && vw < (float)c->lw;
++    if (place == 1) {
++        float widen = ws_aspect / (4.0f / 3.0f);
++        half *= widen;
++        if (projected_view)
++            mid += (vx + vw * 0.5f - (float)c->lw * 0.5f) * c->sy * (widen - 1.0f);
++    } else if (place == 2) {
+         mid = (vx + vw / 2.0f) * c->sx;
+         half = vw * c->sx / 2.0f;
+         hp = 0.5f * c->sx;
+@@ -4169,7 +4178,8 @@ static void draw_impl(const D3DState *st, int prim, const SwVertex *v, int nv, c
+        position from the widened view. Menus, including the pause menu, keep their layout. */
+     static float vshift[4096];    /* (name labels: each name's own shift, by vertex) */
+     int by_vertex = 0;
+-    if (!k && c->ox > 0.5f && place != 2 && ws_race_depth > 0 && ws_menu_depth == 0 && (ws_hud_depth > 0 || place == 0)) {
++    if (!k && !projected_view && c->ox > 0.5f && place != 2 && ws_race_depth > 0 && ws_menu_depth == 0 &&
++        (ws_hud_depth > 0 || place == 0)) {
+         float x0 = 1e9f, x1 = -1e9f, k = place == 1 ? ws_aspect / (4.0f / 3.0f) : 1.0f, vc = vx + vw / 2.0f;
+         for (int i = 0; i < nv; i++) {
+             float x = v[i].x;

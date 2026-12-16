@@ -126,6 +126,8 @@ static Setting settings[] = {
     /* headlights (headlights.c): the cars' beams on night maps, lighting what is ahead per pixel, with shadows */
     {"MV_ENH_HEADLIGHTS", "headlights", {"off", "on", "volumetric"}, {"OFF", "ON", "VOLUMETRIC"}},
     {"MV_ENH_FONT", "font", {"original", "1nsanefont", "mirabel"}, {"ORIGINAL", "1NSANEFONT", "MIRABEL"}},  /* font.c */
+    /* a SETUP line in QUICK RACE (classes.c: the championship's FACTORY / OFF-ROAD / RACE there too; issue #4) */
+    {"MV_ENH_QRSETUP", "quick_race_setup", {"off", "on"}, {"OFF", "ON"}},
     {"MV_ENH_INFO2", NULL, {0}, {0}},   /* the info line's second: the GPU */
     /* AI cars in the network races this computer hosts (netai.c): the lobby's GAME OPTIONS lines and the
        lobby's info lines (empty on a computer that does not host) */
@@ -142,7 +144,7 @@ static uint32_t texts[48];              /* program-memory buffers for the shown 
 enum { S_WIDESCREEN, S_DISPLAY, S_VSYNC, S_AA, S_TEXTURES, S_RUMBLE, S_VIDEOS, S_MODS, S_LANGUAGE, S_DEPTH,
        S_RESOLUTION, S_INFO, S_PROMPTS, S_HINTS, S_C_CARS, S_C_MAPS, S_C_CHAMPS, S_C_GENERATOR, S_C_WIN, S_C_WHEELS, S_C_HEADS,
        S_C_BOXERS, S_C_GRIP, S_C_GRAVITY, S_C_SIZE, S_DRAWDIST, S_DISTFADE, S_OPPONENTS, S_SHADOWS, S_AO, S_REFL,
-       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_INFO2, S_NETAI, S_NETAI_SKILL, S_NETAI_CLASS, S_NETAI_I1, S_NETAI_I2, S_NETAI_I3,
+       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_QRSETUP, S_INFO2, S_NETAI, S_NETAI_SKILL, S_NETAI_CLASS, S_NETAI_I1, S_NETAI_I2, S_NETAI_I3,
        NSETTINGS };
 
 /* ------------------------------------------------------------------ cheats */
@@ -426,7 +428,7 @@ static void setting_step(CPU *c, int i, int dir)
 SLOT(0) SLOT(1) SLOT(2) SLOT(3) SLOT(4) SLOT(5) SLOT(6) SLOT(7) SLOT(8) SLOT(9) SLOT(10) SLOT(11)
 SLOT(12) SLOT(13) SLOT(14) SLOT(15) SLOT(16) SLOT(17) SLOT(18) SLOT(19) SLOT(20) SLOT(21) SLOT(22)
 SLOT(23) SLOT(24) SLOT(25) SLOT(26) SLOT(27) SLOT(28) SLOT(29) SLOT(30) SLOT(31) SLOT(32) SLOT(33) SLOT(34)
-SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40) SLOT(41) SLOT(42) SLOT(43) SLOT(44)
+SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40) SLOT(41) SLOT(42) SLOT(43) SLOT(44) SLOT(45)
 static void (*const slot_fns[][3])(CPU *) = {
     {get_0, next_0, prev_0}, {get_1, next_1, prev_1}, {get_2, next_2, prev_2}, {get_3, next_3, prev_3},
     {get_4, next_4, prev_4}, {get_5, next_5, prev_5}, {get_6, next_6, prev_6}, {get_7, next_7, prev_7},
@@ -440,7 +442,7 @@ static void (*const slot_fns[][3])(CPU *) = {
     {get_35, next_35, prev_35}, {get_36, next_36, prev_36}, {get_37, next_37, prev_37},
     {get_38, next_38, prev_38}, {get_39, next_39, prev_39}, {get_40, next_40, prev_40},
     {get_41, next_41, prev_41}, {get_42, next_42, prev_42}, {get_43, next_43, prev_43},
-    {get_44, next_44, prev_44}};
+    {get_44, next_44, prev_44}, {get_45, next_45, prev_45}};
 _Static_assert(sizeof slot_fns / sizeof slot_fns[0] == NSETTINGS, "one slot per setting");
 
 /* ------------------------------------------------------------------ the game's lines with our steps
@@ -612,11 +614,12 @@ static const char page[] =
     "\tmp \"CAR CLASSES *\" /select MV_ENH_CLASSES\n"
     "\tmp \"LANGUAGE *\" /select MV_ENH_LANGUAGE\n"
     "\tmp \"MAX OPPONENTS\" /select MV_ENH_OPPONENTS\n"
+    "\tmp \"QUICK RACE SETUP *\" /select MV_ENH_QRSETUP\n"
     "\tmp \"CHEATS\" [ENTER: enhancedmenu:out enhcheatsmenu:in enhcheatsmenu:run]\n"
     "\tmp \"BACK\" [ENTER: MA_BACK]\n"
     "\tblock state in\n\t\t{\n\t\tpos 100 -76\n\t\t}\n"
     "\tblock state out\n\t\t{\n\t\tpos 150 -76\n\t\t}\n"
-    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 138\n"
+    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 150\n"
     "\t\t\talpha 0 255 255 0\n\t\t\tcolor 0 5 25 42 \n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos 100 -83\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos 150 -83\n\t\t\t}\n\t}\n"
@@ -627,14 +630,14 @@ static const char page[] =
     "\tblock text setting\n\t{\n\t\t\tpos -83 -76\n\t\t\tfont text 4\n"
     "\t\t\ttext \"$MV_ENH_RUMBLE\"\n\t\t\ttext \"$MV_ENH_PROMPTS\"\n\t\t\ttext \"$MV_ENH_HINTS\"\n"
     "\t\t\ttext \"$MV_ENH_FONT\"\n\t\t\ttext \"$MV_ENH_VIDEOS\"\n\t\t\ttext \"$MV_ENH_MODS\"\n\t\t\ttext \"$MV_ENH_CLASSES\"\n"
-    "\t\t\ttext \"$MV_ENH_LANGUAGE\"\n\t\t\ttext \"$MV_ENH_OPPONENTS\"\n"
+    "\t\t\ttext \"$MV_ENH_LANGUAGE\"\n\t\t\ttext \"$MV_ENH_OPPONENTS\"\n\t\t\ttext \"$MV_ENH_QRSETUP\"\n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n\t}\n"
     /* the note left of CHEATS and BACK (the settings' column is empty there) */
-    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 32\n\t\t\tfont text 11\n"
+    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 44\n\t\t\tfont text 11\n"
     "\t\t\ttext \"* the next time the game starts\"\n"
-    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 32\n\t\t\t}\n"
-    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 32\n\t\t\t}\n\t}\n"
+    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 44\n\t\t\t}\n"
+    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 44\n\t\t\t}\n\t}\n"
     "}\n\n"
     /* MORE VIDEO OPTIONS (from VIDEO OPTIONS): the screen, and what the 3D world looks like past the
        game's own lines */
@@ -836,6 +839,110 @@ static char *merged_words(char *s)
     return subst(s, "mp \"ENV. MAPPING\" /select MV_VID_ENVMAP", "mp \"REFLECTIONS\" /select MV_VID_ENVMAP", 0, -1);
 }
 
+/* QUICK RACE SETUP (issue #4): the game offers its car setups (FACTORY, OFF-ROAD, RACE: its own
+   actions, 0x47a0e0 / 0x47a180 / 0x47a100) only on the championship's screen (champselspecmenu), and a
+   quick race is the factory setup. Every race's player takes the setup in the menus' setup buffer
+   (0x1bf396c the type, 0 factory: 0x4767f0 copies it to the participant, 0x452200 puts it on the car)
+   [verified: decompile]; picking a car resets it to factory (0x46ef80). ON: QUICK RACE gets a SETUP
+   line (after VEHICLE) to a page of the three, and shows the setup in its column. CUSTOM (the
+   championship's own screens) is left out. At the next start (the menu script is read once). */
+static const char qr_page[] =
+    "\n;;;;;;;;;; 1NSANE native: QUICK RACE's SETUP\n"
+    "block menu qrselspecmenu\n{\n"
+    "\tpos 5 -30\n\ttab 70\n"
+    "\tmp \"FACTORY\" [ENTER: MA_RESETVEHICLESPECIFICATIONS_FACTORY MA_BACK]\n"
+    "\tmp \"OFF-ROAD\" [ENTER: MA_RESETVEHICLESPECIFICATIONS_OFFROAD MA_BACK]\n"
+    "\tmp \"RACE\" [ENTER: MA_RESETVEHICLESPECIFICATIONS_RACE MA_BACK]\n"
+    "\tmp \"BACK\" [ENTER: MA_BACK]\n"
+    "\tblock state in\n\t\t{\n\t\tpos 100 -30\n\t\t}\n"
+    "\tblock state out\n\t\t{\n\t\tpos 200 -30\n\t\t}\n"
+    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -37\n\t\t\tpri -10\n\t\t\tsize 200 62\n"
+    "\t\t\talpha 0 255 255 0\n\t\t\tcolor 0 5 25 42 \n"
+    "\t\tblock state in\n\t\t\t{\n\t\t\tpos 100 -37\n\t\t\t}\n"
+    "\t\tblock state out\n\t\t\t{\n\t\t\tpos 200 -37\n\t\t\t}\n\t}\n"
+    "}\n\n";
+
+/* 0x47a070 (each setup action's first step) reads the car the vehicle screen shows (0x1c45518);
+   from QUICK RACE before VEHICLE was opened there is none yet: it is loaded as the vehicle screen does
+   (0x46ef80: the menus' car, its setup factory), then the action goes on */
+#define PREVIEW_CAR     0x1c45518u
+#define PREVIEW_LOAD    0x46ef80u
+static int setup_reset_hook(CPU *c)
+{
+    if (!R32(PREVIEW_CAR))
+        guest_call(c, PREVIEW_LOAD, 0);
+    if (!R32(PREVIEW_CAR))
+        LOG(LOG_ALWAYS, "enhanced: QUICK RACE SETUP: the car would not load");
+    return 0;
+}
+
+/* The vehicle screen's own SETUP (specmenu: FACTORY, OFF-ROAD, RACE, CUSTOM SETUP) sets the menus' setup
+   buffer, but leaving the vehicle screen loads its car again (0x46ef80), which puts the buffer back to
+   factory: a quick race never got the setup chosen there (issue #4) [verified: INSANE_PEEK, the type
+   2 -> 0 on BACK]. With QUICK RACE SETUP on, a reload of the same car keeps the buffer as it was. */
+#define SETUP_BUF       0x1bf396cu      /* the type, then the values, to 0x1bf39a4 */
+#define SETUP_LEN       0x38u
+#define SETUP_CAR       0x1bf3958u      /* the menus' car's name */
+static int preview_load_hook(CPU *c)
+{
+    uint8_t buf[SETUP_LEN];
+    char car[64];
+    for (uint32_t i = 0; i < SETUP_LEN; i++) buf[i] = R8(SETUP_BUF + i);
+    for (uint32_t i = 0; i < sizeof car; i++) car[i] = (char)R8(SETUP_CAR + i);
+    car[sizeof car - 1] = 0;
+    F_0046ef80_orig(c);
+    int same = 1;
+    for (uint32_t i = 0; i < sizeof car && same; i++) {
+        same = (char)R8(SETUP_CAR + i) == car[i];
+        if (!car[i]) break;
+    }
+    if (same && R32(SETUP_BUF) == 0 && (buf[0] | buf[1] | buf[2] | buf[3]))
+        for (uint32_t i = 0; i < SETUP_LEN; i++) W8(SETUP_BUF + i, buf[i]);
+    return 1;
+}
+
+/* INSANE_CARVIEW=<file> (tests; lamp placement, issue #2): the file's menu blocks (a "block menu
+   carviewmenu": the vehicle screen's car on a plain background, seen from set cameras) added to the
+   script, and SINGLE PLAYER going there instead */
+static char *car_view(char *in)
+{
+    const char *f = getenv("INSANE_CARVIEW");
+    FILE *fp = in && f && *f ? fopen(f, "rb") : NULL;
+    if (!fp)
+        return in;
+    char page[16384];
+    size_t n = fread(page, 1, sizeof page - 1, fp);
+    fclose(fp);
+    page[n] = 0;
+    Edit e[] = {{script_end(in), page}};
+    char *out = apply_edits(in, e, 1, "the car view");
+    if (!out)
+        return in;
+    free(in);
+    LOG(LOG_ALWAYS, "enhanced: the car view from %s", f);
+    return subst_block(out, "block menu mainmenu", "[ENTER: mainmenu:out singlemenu:run]",
+                       "[ENTER: mainmenu:out mainscr:out version:out hintsinmenu1:out menucimcsik1:out fomenucsik1:out hintcsik1:out carviewmenu:in carviewmenu:run]");
+}
+
+static char *quick_race_setup(char *in)
+{
+    if (!in || current(S_QRSETUP) != 1)
+        return in;
+    Edit e[] = {
+        {next_line(find_in_block(in, "block menu quickracemenu", "mp \"VEHICLE\"")),
+         "\tmp \"SETUP\" [ENTER: quickracemenu:out qrselspecmenu:in qrselspecmenu:run]\r\n"},
+        {next_line(find_in_block(in, "block menu quickracemenu", "text \"$MV_MYVEHICLENAME\"")),
+         "\t\t\ttext \"$MV_SETUPTYPE:carsetup\"\r\n"},
+        {script_end(in), qr_page},
+    };
+    char *out = apply_edits(in, e, 3, "QUICK RACE");
+    if (!out)
+        return in;
+    free(in);
+    /* (its panel a line taller) */
+    return subst_block(out, "block menu quickracemenu", "size 200 125", "size 200 137");
+}
+
 static char *patch_menu(const char *in)
 {
     const char *vis_mode = find_in_block(in, "block menu videoopmenu", "/select MV_VID_VISIBILITYRANGE");
@@ -879,7 +986,7 @@ static char *patch_menu(const char *in)
                                         {"pos -200 -70", "pos -200 -80"}};
     for (int k = 0; k < (int)(sizeof up / sizeof up[0]); k++)
         out = subst_block(out, "block menu videoopmenu", up[k][0], up[k][1]);
-    return merged_words(out);
+    return car_view(quick_race_setup(merged_words(out)));
 }
 
 /* The pause menu during a race, laid out as the main menu's (Ant, 2026-10-19: "the in-game options
@@ -1040,6 +1147,8 @@ static int hook_open(CPU *c)
     uint32_t a = R32(c->esp + 4);
     if (!a) return 0;
     const char *name = (const char *)gptr(a);
+    if (getenv("INSANE_OPEN_LOG"))           /* (tests: every file the game opens) */
+        LOG(LOG_ALWAYS, "open: %s", name);
     const char *base = strrchr(name, '\\');
     base = base ? base + 1 : name;
     for (int k = 0; k < (int)(sizeof scripts / sizeof scripts[0]); k++) {
@@ -1116,17 +1225,159 @@ METHOD(wheel_draw, 0)
     return r;
 }
 
+/* INSANE_CARVIEW (above): MO_VEHICLE (0x471d30, the menus' car) with its turntable held still. The car's
+   camera turns by its block's camera ori plus the spin 0x1b84c20 (0x471180) [verified: decompile]; at 0
+   each view's camera ori picks the side it sees. */
+#define MO_VEHICLE_SLOT 0x4c8c9cu
+#define MO_VEHICLE_FN   0x471d30u
+#define MENU_CAR_SPIN   0x1b84c20u
+/* The menus' car camera pulled back for a big car (fan haul trucks, monster trucks), in every vehicle screen and
+   the car view: its distance and height (the block's pose, +0x320: +0x9c y, +0xa0 z, 16.16; 0x471180 reads it
+   from the block, the first argument) [verified: car view runs] scaled by how far the car's physics points reach
+   from it, over 150 units (a usual car reaches about that far; those keep the page's camera). Only for the draw:
+   the page's own values go back after it (the vehicle screen's states move its camera from the value there: kept
+   scaled, it ran away and the car left the picture). */
+static uint32_t fit_pose;
+static uint32_t fit_saved[2];
+
+static void vehicle_fit(const uint32_t *args)
+{
+    fit_pose = 0;
+    uint32_t car = R32(PREVIEW_CAR), ph = car ? R32(car + 0x98) : 0;
+    uint32_t pose = args[2] == 1 && args[0] >= 0x10000u && args[0] < 0x80000000u ? R32(args[0] + 0x320) : 0;
+    if (!ph || pose < 0x10000u || pose >= 0x80000000u || getenv("INSANE_NO_FIT"))
+        return;
+    uint32_t np = R32(ph + 0xc), pts = R32(ph + 0x1c);
+    float r = 0;
+    for (uint32_t i = 0; pts && i < np && i < 256; i++) {
+        float d2 = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            float d = (float)(int32_t)(R32(pts + 0x38 * i + 4 * k) - R32(car + 0x30 + 4 * k)) / 65536.0f;
+            d2 += d * d;
+        }
+        if (d2 > r * r) r = sqrtf(d2);
+    }
+    if (r <= 150.0f)
+        return;
+    float k = r / 150.0f;
+    static float logged;
+    if (k != logged) {
+        logged = k;
+        LOG(LOG_ALWAYS, "menu car: reaches %.0f, camera y %d z %d scaled by %.2f", r, (int32_t)R32(pose + 0x9c) >> 16,
+            (int32_t)R32(pose + 0xa0) >> 16, k);
+    }
+    fit_pose = pose;
+    for (uint32_t a = 0; a < 2; a++) {
+        fit_saved[a] = R32(pose + 0x9c + 4 * a);
+        W32(pose + 0x9c + 4 * a, (uint32_t)(int32_t)((float)(int32_t)fit_saved[a] * k));
+    }
+}
+
+static void vehicle_unfit(void)
+{
+    if (fit_pose)
+        for (uint32_t a = 0; a < 2; a++)
+            W32(fit_pose + 0x9c + 4 * a, fit_saved[a]);
+    fit_pose = 0;
+}
+
+METHOD(vehicle_fitted, 0)
+{
+    uint32_t args[4];
+    for (int k = 0; k < 4; k++)
+        args[k] = R32(c->esp + 4 + 4 * (uint32_t)k);
+    vehicle_fit(args);
+    uint32_t ret = guest_callv(c, MO_VEHICLE_FN, 4, args);
+    vehicle_unfit();
+    return ret;
+}
+
+METHOD(vehicle_still, 0)
+{
+    uint32_t args[4];
+    for (int k = 0; k < 4; k++)
+        args[k] = R32(c->esp + 4 + 4 * (uint32_t)k);
+    W32(MENU_CAR_SPIN, 0);
+    /* INSANE_CARVIEW_LIST=<file>: one car file name a line, each shown in turn from frame 1100 for
+       INSANE_CARVIEW_EVERY frames (default 90): put in the menus' car and loaded as the vehicle screen
+       does (0x46ef80), whatever its class */
+    static char **list;
+    static int nlist = -1, at = -1;
+    if (nlist < 0) {
+        nlist = 0;
+        const char *lf = getenv("INSANE_CARVIEW_LIST");
+        FILE *fp = lf ? fopen(lf, "r") : NULL;
+        char line[128];
+        while (fp && fgets(line, sizeof line, fp)) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (!*line) continue;
+            list = realloc(list, sizeof *list * (size_t)(nlist + 1));
+            list[nlist++] = strdup(line);
+        }
+        if (fp) fclose(fp);
+    }
+    if (nlist > 0 && game_frames >= 1100) {
+        const char *ev = getenv("INSANE_CARVIEW_EVERY");
+        long every = ev && atol(ev) > 0 ? atol(ev) : 90;
+        int want = (int)((game_frames - 1100) / (unsigned long)every);
+        if (want != at && want < nlist) {
+            at = want;
+            for (size_t i = 0; i < 19; i++)       /* (the name's room: 20 bytes, the setup after it) */
+                W8(SETUP_CAR + i, (uint8_t)(i < strlen(list[at]) ? list[at][i] : 0));
+            W8(SETUP_CAR + 19, 0);
+            guest_call(c, PREVIEW_LOAD, 0);
+        }
+    }
+    vehicle_fit(args);
+    static char shown[64];               /* (the car's file name logged as it changes: which car each frame shows) */
+    char now[64];
+    for (uint32_t i = 0; i < sizeof now; i++) now[i] = (char)R8(SETUP_CAR + i);
+    now[sizeof now - 1] = 0;
+    static unsigned long since;
+    static int described;
+    if (strcmp(now, shown)) {
+        memcpy(shown, now, sizeof shown);
+        LOG(LOG_ALWAYS, "car view: %s", now);
+        since = game_frames;
+        described = 0;
+    }
+    /* INSANE_CARVIEW_DATA=<dir>: each car's body and lamp lines (headlights.c) into <dir>/<car>.json, 30 frames
+       after it shows */
+    const char *dd = getenv("INSANE_CARVIEW_DATA");
+    if (dd && !described && *now && game_frames >= since + 30 && R32(PREVIEW_CAR)) {
+        char path[1300];
+        snprintf(path, sizeof path, "%s/%s.json", dd, now);
+        FILE *f = fopen(path, "w");
+        described = 1;
+        if (f) {
+            if (!headlights_describe(R32(PREVIEW_CAR), f))
+                fprintf(f, "{\"nobody\": true}\n");
+            fclose(f);
+        }
+    }
+    uint32_t ret = guest_callv(c, MO_VEHICLE_FN, 4, args);
+    vehicle_unfit();
+    return ret;
+}
+
 void enhanced_init(void)
 {
     enabled = !deterministic || getenv("INSANE_ENHANCED");
     if (!enabled) return;
     if (R32(WHEEL_TO_2_FN) == 0x47cd50)
         W32(WHEEL_TO_2_FN, thunk_addr(wheel_to_multi, "MA_WHEEL_TO_2"));
+    if (R32(MO_VEHICLE_SLOT) == MO_VEHICLE_FN)
+        W32(MO_VEHICLE_SLOT, getenv("INSANE_CARVIEW") ? thunk_addr(vehicle_still, "MO_VEHICLE (car view)")
+                                                      : thunk_addr(vehicle_fitted, "MO_VEHICLE (big cars fitted)"));
     if (R32(MO_WHEEL_SLOT) == MO_WHEEL_FN)
         W32(MO_WHEEL_SLOT, thunk_addr(wheel_draw, "MO_WHEEL"));
     hook_idf_open = hook_open;
     hook_menu_vars = hook_vars;
     hook_game_start = hook_game_start_fn;
+    if (current(S_QRSETUP) == 1) {
+        hook_setup_reset = setup_reset_hook;
+        hook_preview_load = preview_load_hook;
+    }
     cheats_apply(NULL, 0);              /* unlocks and cheats from the start */
 }
 

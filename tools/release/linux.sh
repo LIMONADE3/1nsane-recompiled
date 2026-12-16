@@ -30,10 +30,17 @@ printf '#!/bin/sh\nexec %s cc -target %s "$@"\n' "$Z" "$T" > "$TOOLS/zcc"
 printf '#!/bin/sh\nexec %s c++ -target %s "$@"\n' "$Z" "$T" > "$TOOLS/zcxx"
 chmod +x "$TOOLS/zcc" "$TOOLS/zcxx"
 SYSINC="-idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu"
+# No path of this PC in the download (2026-12-14: every earlier one carried /home/<user>/... in its debug
+# information, file-name strings and Python caches): source paths written as if built in /build, the
+# shipped programs and libraries stripped of debug information, no .pyc; tools/release/audit.sh checks
+# every file before the AppImage is made.
+PREFIX="-ffile-prefix-map=$ROOT=/build -ffile-prefix-map=$HOME=/build"
+STRIP=${STRIP:-llvm-strip-20}
 AS=third_party/antistatic/runtime         # (AntiStatic, the shared toolkit: its runtime and translator)
-COMMON="-std=gnu11 -g -fno-strict-aliasing -fno-omit-frame-pointer -Iruntime -I$AS/win32 -I$AS/d3d7 -I$AS/cpu -Igen -I$SDL/include $SYSINC"
+COMMON="-std=gnu11 -g $PREFIX -fno-strict-aliasing -fno-omit-frame-pointer -Iruntime -I$AS/win32 -I$AS/d3d7 -I$AS/cpu -Igen -I$SDL/include $SYSINC"
 
 echo "== the game built with Zig (the runtime is what the download carries; the rest checks it)"
+rm -rf build/obj build/1nsane build/1nsane_ref build/fncheck     # (from scratch: make doesn't see changed flags, and a Windows build may have used build/)
 make JOBS="$JOBS" CC="$TOOLS/zcc -fPIE -pie -L$LIBDIR -Wl,--allow-shlib-undefined" \
      CXX="$TOOLS/zcxx -fPIE $SYSINC" SDL3="$SDL" CFLAGS_COMMON="$COMMON" \
      CFLAGS_GEN="$COMMON -O2 -w -DCPU_FAST_MEM -fno-slp-vectorize"
@@ -48,6 +55,7 @@ RT_OBJS=$(for f in runtime/*.c runtime/*.cpp; do o=build/obj/rt_$(basename "${f%
           ls build/obj/as_*.o build/obj/fsr2_*.o | grep -v -e as_main_nomain -e as_platform)
 "$Z" ar rcs "$B/lib/libruntime.a" $RT_OBJS
 cp "$SDL/lib/libSDL3.a" "$B/lib/"
+"$STRIP" --strip-debug "$B/lib/libruntime.a" "$B/lib/libSDL3.a"
 cp $AS/cpu/*.h $AS/win32/runtime.h runtime/port.h "$B/include/"   # (what the generated C includes: all the CPU headers, v0.2.46 on)
 cp builds/gog_1_0.py builds/gog_1_0.manifest.sha256 "$B/builds/"
 sha256sum gen/funcs.h | cut -c1-64 > "$B/FUNCS_SHA256"
@@ -59,7 +67,7 @@ for spec in vulkan:libvulkan.so.1 freetype:libfreetype.so.6 z:libz.so.1; do
     name=${spec%%:*} so=${spec#*:}
     nm -D --defined-only "$LIBDIR/$so" | awk '$2 ~ /^[TWi]$/ {print $3}' | sed 's/@.*//' | sort -u |
         sed 's/.*/void &(void) {}/' > "build/stub_$name.c"     # (its functions: only names matter)
-    "$TOOLS/zcc" -shared -fPIC -o "$B/lib/stubs/lib$name.so" -Wl,-soname,"$so" "build/stub_$name.c"
+    "$TOOLS/zcc" -shared -fPIC -s $PREFIX -o "$B/lib/stubs/lib$name.so" -Wl,-soname,"$so" "build/stub_$name.c"
 done
 
 echo "== the translator: its Python files on a standalone Python (glibc 2.17) with Capstone"
@@ -68,7 +76,7 @@ PYS=$ROOT/third_party/python-standalone/python
 mkdir -p "$B/python/bin" "$B/python/lib" "$B/tools"
 cp -a "$PYS/bin/python3.14" "$B/python/bin/"            # (all of Python in one program: no libpython)
 tar -C "$PYS/lib" --exclude=test --exclude=idlelib --exclude=tkinter --exclude=turtledemo --exclude=ensurepip \
-    --exclude=pydoc_data --exclude='config-3.14-*' --exclude='site-packages/*' --exclude='_tkinter.*' \
+    --exclude=pydoc_data --exclude='config-3.14-*' --exclude=__pycache__ --exclude='*.pyc' --exclude='site-packages/*' --exclude='_tkinter.*' \
     --exclude='_dbm.*' -cf - python3.14 | tar -C "$B/python/lib" -xf -
 cp -r "$ROOT/third_party/pack-venv/lib/python3.14/site-packages/capstone" "$B/python/lib/python3.14/site-packages/"
 find "$B/python/lib/python3.14/site-packages/capstone" -name __pycache__ -prune -exec rm -r {} +
@@ -83,7 +91,7 @@ EOF2
 chmod +x "$B/translate"
 
 echo "== the launcher"
-"$TOOLS/zcc" -O2 -fPIE -pie -I"$SDL/include" -Igen -I/usr/include/freetype2 $SYSINC -o "$OUT/AppDir/usr/bin/1nsane-recompiled" \
+"$TOOLS/zcc" -O2 -s $PREFIX -fPIE -pie -I"$SDL/include" -Igen -I/usr/include/freetype2 $SYSINC -o "$OUT/AppDir/usr/bin/1nsane-recompiled" \
     launcher/launcher.c launcher/sha256.c "$SDL/lib/libSDL3.a" -L"$B/lib/stubs" -lfreetype -lm -ldl -pthread \
     -Wl,--allow-shlib-undefined
 
@@ -138,6 +146,8 @@ Icon=1nsane-recompiled
 Categories=Game;SportsGame;
 EOF
 cp assets/icon/1nsane-recompiled.png "$A/1nsane-recompiled.png"
+echo "== the privacy audit (every file)"
+bash tools/release/audit.sh "$A" || { echo "linux.sh: the audit found this PC's names: no AppImage"; exit 1; }
 RUNTIME=()                  # (appimagetool fetches its runtime each time unless it is given one)
 [ -f "$ROOT/third_party/appimage-runtime-x86_64" ] && RUNTIME=(--runtime-file "$ROOT/third_party/appimage-runtime-x86_64")
 ARCH=x86_64 "$ROOT/third_party/appimagetool-x86_64.AppImage" --no-appstream "${RUNTIME[@]}" "$A" "$OUT/1NSANE_Recompiled-$REL-x86_64.AppImage" >/dev/null

@@ -1,6 +1,7 @@
 /* 1NSANE: Recompiled's launcher and first-run setup.
 
-   The download holds no part of the game: this launcher, the translator (AntiStatic's recomp.py, frozen),
+   The download holds no part of the game: this launcher, the translator (AntiStatic's recomp.py, on a
+   Python of its own),
    a C compiler (Zig), the runtime built ahead of time (lib/libruntime.a, lib/libSDL3.a and the
    headers the generated code includes) and the files describing the GOG release (builds/). The
    first time it runs it finds the player's copy of the game (an installed GOG folder, or the GOG
@@ -10,7 +11,8 @@
    starts the game at once, until a new download (another VERSION) builds it again.
 
    Bundle (the folder holding VERSION; by default <launcher's folder>/../lib/1nsane-recompiled, on
-   Windows the launcher's own folder, or INSANE_BUNDLE): VERSION, zig/, translate, innoextract,
+   Windows the launcher's own folder, or INSANE_BUNDLE): VERSION, zig/, translate (on Windows python/
+   and tools/recomp.py), innoextract,
    builds/, include/, lib/, fanpack.txt, and on Windows bin/ (copied beside the game it builds).
    User folder: the game's own (INSANE_USER, else XDG_DATA_HOME or ~/.local/share, or %APPDATA%, then
    /1nsane-native).
@@ -402,7 +404,17 @@ static int build_game(void)
 
     say("Translating the game", "Game.exe to C, on this computer (a few seconds)");
     set_progress(-1);
+#ifdef _WIN32
+    /* Windows: the translator's Python files on the Python beside them (-E -s: none of the player's
+       Python settings), as Linux's translate script runs them */
+    char py[1024], recomp[1024];
+    path(py, sizeof py, bundle, "python/python.exe");
+    path(recomp, sizeof recomp, bundle, "tools/recomp.py");
+    (void)tool;
+    const char *targv[] = {py, "-E", "-s", "-B", recomp, exe, cfg, gen, NULL};
+#else
     const char *targv[] = {tool, exe, cfg, gen, NULL};
+#endif
     if (run(targv) != 0) {
         say("Translating failed", last_output);
         return 0;
@@ -536,12 +548,13 @@ static int build_game(void)
         largv[k++] = ngx;
     if (exists(ftl))
         largv[k++] = "-lfreetype";
-    largv[k++] = "-lvulkan-1", largv[k++] = "-lz", largv[k++] = "-liconv", largv[k++] = "-luser32",
+    largv[k++] = "-lvulkan-1", largv[k++] = "-lz", largv[k++] = "-luser32",
     largv[k++] = "-lgdi32", largv[k++] = "-lwinmm", largv[k++] = "-limm32", largv[k++] = "-lole32",
     largv[k++] = "-loleaut32", largv[k++] = "-lversion", largv[k++] = "-luuid", largv[k++] = "-ladvapi32",
     largv[k++] = "-lsetupapi", largv[k++] = "-lcfgmgr32", largv[k++] = "-lshell32", largv[k++] = "-lpsapi",
     largv[k++] = "-ldbghelp", largv[k++] = "-ldinput8", largv[k++] = "-lws2_32", largv[k++] = "-lpthread",
-    largv[k++] = "-static", largv[k++] = "-Wl,--stack,8388608", largv[k++] = "-mwindows";
+    largv[k++] = "-static", largv[k++] = "-Wl,--stack,8388608", largv[k++] = "-Wl,--subsystem,windows",
+    largv[k++] = "-Wl,-e,mainCRTStartup";
 #else
     largv[k++] = "-L", largv[k++] = stubs;
     largv[k++] = "-lvulkan", largv[k++] = "-lfreetype", largv[k++] = "-lz", largv[k++] = "-lm", largv[k++] = "-ldl";

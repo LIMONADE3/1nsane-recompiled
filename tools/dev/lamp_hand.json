@@ -1,0 +1,6 @@
+{
+ "drift": {"verdict": "fix", "middle": [0.5, 24.7, -154.0], "either_side": 32.5, "kind": "headlights",
+           "note": "Claude, by hand: no body to plot; its .vht's lines (x 27 and 38 each side) sit on the headlight clusters in the car view"},
+ "rta": {"verdict": "fix", "middle": [0.0, 16.0, -170.0], "either_side": 37.5, "kind": "headlights",
+         "note": "Claude, by hand: no body to plot; its .vht's lines (x 31 and 44 each side) sit on the four grille lamps in the car view"}
+}

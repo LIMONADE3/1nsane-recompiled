@@ -1,0 +1,3 @@
+# Cars whose tail lamps get the stock Baja's glow even though they load a model of their own (a plain lens, no
+# glow): tail_table.py marks their lines "glow" (runtime/headlights.c tail_glow)
+chev

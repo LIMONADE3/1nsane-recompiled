@@ -89,7 +89,11 @@ HOOKS = {
     0x44ddc0: 'camera_set',     # (camera, player): the race view's camera (start camera, camera.c)
     0x47cff0: 'menu_vars',      # links the menu variable table into a menu being loaded
     0x46cd00: 'game_start',     # a game starts: resets the wheel-scale cheat among others
+    0x46ef80: 'preview_load',   # loads the vehicle screen's car (enhanced.c QUICK RACE SETUP keeps the setup, issue #4)
+    0x47a070: 'setup_reset',    # the setup actions' first step (enhanced.c QUICK RACE SETUP, issue #4)
+    0x41cb20: 'incar_mirrors',  # the in-car view's mirrors (widescreen.c, issue #14)
     0x4661c0: 'race_frame',     # draws a race frame: the world, name labels, HUD, pause menu
+    0x466a90: 'replay_frame',   # draws a replay's frame: the world, the dashboard, the replay's controls (widescreen.c)
     0x462c10: 'race_dashboard', # the speedometer cluster (bottom right)
     0x463bd0: 'race_hud',       # minimap, opponent table, checkpoint panel, lap counter
     0x465b60: 'race_view',      # a race frame's 3D view (race_frame, and network races' frame inline in game_start)
@@ -97,6 +101,9 @@ HOOKS = {
     0x4759b0: 'menu_draw',      # draws a menu's objects
     0x480710: 'arrow_target',   # (called once, by the checkpoint arrow just before it checks if its target moved; esi: the target's position)
     0x44d340: 'hud_fade',       # (colour, target, step): the checkpoint panel's flash fading back (hudfade.c)
+    0x4487b0: 'tex_load',       # (flags, name, levels, cache key) -> texture; flag 2: true colour (texcolour.c)
+    0x417700: 'damage_paint',   # the DirectDraw renderer's texture op 3: damage colours at 256-space texels (damagetex.c)
+    0x417390: 'damage_copy',    # its op 4: the damage layer's texels copied at 256-space texels (damagetex.c)
     0x474cc0: 'menu_anim',      # moves a menu's objects in/out (and draws them)
     # mods (mods.c): start-up, which lists the car and map folders into its stack frame; the
     # championship file, read once the lists are complete and before the car classes are

@@ -58,11 +58,17 @@ is needed (`make` is MSYS's own make package). FSR 2 and the optional DLSS SDK g
 its README says. That builds `build/1nsane.exe` and copies the helper programs it uses (FFmpeg,
 7-Zip, libarchive) and their DLLs beside it, so it also runs outside MSYS2.
 
+The Windows release zip itself is cross-built on Linux with Zig, no MSYS2: `tools/release/win_deps.sh`
+once (FreeType, libarchive, 7-Zip and a small FFmpeg for Windows, from the sources
+third_party/README.md lists), then `tools/release/windows.sh OUT_DIR`.
+
 ## Fan cars and maps
 
 List folders of fan downloads in the user folder's `mods.txt`, one per line, as `cars <folder>`
 or `maps <folder>`, and turn on Options > Enhanced Options > FAN CARS & MAPS. Downloads are only
 ever read, never run.
+A folder may use environment variables: `%APPDATA%`, `$HOME` or `${HOME}`, and a leading `~`, as in
+`cars %APPDATA%\1nsane-native\Custom\Cars`.
 
 ## Checks
 

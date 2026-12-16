@@ -30,6 +30,9 @@ void opponents_menus_init(void);
 void classes_menus_init(void);
 void camera_init(void);
 void netai_init(void);
+void replaynames_init(void);
+void damagetex_init(void);
+void texcolour_init(void);
 
 /* The display layer, between pad_init and dsound_init as before. The fan content (mods_init) ran
    before settings_load there and the controllers' game layer (padgame_init) before ddraw_init;
@@ -51,9 +54,12 @@ void game_init(void)
     ifc_init();
     video_init();
     widescreen_init();
+    replaynames_init();                 /* after widescreen_init: chains to its dashboard hook */
+    damagetex_init();
+    texcolour_init();
     drawdist_init();
     shadows_init();                     /* after drawdist_init: chains to its hooks */
-    headlights_init();
+    headlights_init();                  /* after shadows_init: chains to its race-start hook */
     font_init();
     fancars_init();                     /* after shadows_init: chains to its car shadow hook */
     smoke_init();                       /* after shadows_init, before taa_init: between their views */
@@ -90,7 +96,7 @@ const char *port_option_help(const char *key)
                        "tracing) or volumetric (the beams seen in the air too, and in smoke and dust)"},
         {"font", "font: original (the game's picture of its letters, stretched), 1nsanefont (drawn sharp from 1nsaneFont, made "
                  "to match the game's letters) or mirabel (drawn sharp from Mirabel Gothish, which 1nsaneFont is made from)"},
-        {"camera_orbit", "camera_orbit: on (the chase cameras, F5 and F6, swing round the car with the head turn and rise, the car kept in the middle; F5 and F7 turn all the way round with the head turn, back behind the car a second after it is let go) or off (as the original: the view turns where the camera stands)"},
+        {"camera_orbit", "camera_orbit: off (as the original: the view turns where the camera stands) or on (the chase cameras, F5 and F6, swing round the car with the head turn and rise, the car kept in the middle; F5 and F7 turn all the way round with the head turn, back behind the car a second after it is let go)"},
         {"camera_deadzone", "camera_deadzone: 15 (percent of the right stick's travel the chase and external cameras leave out of the head turn and rise, against a drifting stick; on top of controller_deadzone)"},
         {"net_ai", "net_ai: 0 to 15 (AI cars added to the network races this computer hosts, up to 16 cars with the people; set in the lobby's game options too)"},
         {"net_ai_difficulty", "net_ai_difficulty: novice, intermediate, advanced, expert or insane (how well the network races' AI cars drive)"},

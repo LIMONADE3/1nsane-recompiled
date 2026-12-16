@@ -68,28 +68,44 @@ For the player download (tools/release/linux.sh), also:
   (the libraries built into it: Boost, liblzma, bzip2, zlib, libstdc++). It unpacks the GOG
   installer for the player without running it.
 
-For the Windows download (tools/release/windows.sh, in MSYS2's UCRT64 shell), also:
+For the Windows download (tools/release/windows.sh, cross-built on Linux with the Linux Zig above; no
+MSYS2), also, in win/ unless said otherwise:
 
-- Zig 0.17.0: the official Windows x86_64 build from ziglang.org (zig-x86_64-windows-0.17.0.zip,
-  sha256 b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428), unpacked as
-  zig-x86_64-windows-0.17.0/.
-- FreeType 2.15.0 (FreeType Licence): the source release from
-  download.savannah.gnu.org/releases/freetype (freetype-2.15.0.tar.xz, sha256
-  93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5), unpacked as
-  freetype-2.15.0/. windows.sh builds the modules OpenType fonts need with Zig, for the runtime and
-  the launcher (MSYS2's static FreeType needs HarfBuzz, which is C++, and GLib).
-- FFmpeg 9.0.2 (LGPL 2.1): the source release from ffmpeg.org/releases (ffmpeg-9.0.2.tar.xz,
-  sha256 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e), unpacked as
-  ffmpeg-9.0.2/. windows.sh builds ffmpeg.exe from it with MSYS2's gcc, static, with only what the
-  intro videos use (AVI, Indeo 5, PCM, raw output): 3.5 MB.
-- innoextract as above: the Windows zip's innoextract.exe and license/ in innoextract/.
-- PyInstaller: MSYS2's package (mingw-w64-ucrt-x86_64-pyinstaller, 6.22.3), with its Python and
-  mingw-w64-ucrt-x86_64-python-capstone.
-- downloads/: the archives above as they were fetched, and the sources windows.sh puts beside the
-  zip for its LGPL parts: ffmpeg-9.0.2.tar.xz, and MSYS2's source packages for the libiconv and
-  7-Zip builds it carries, from repo.msys2.org/mingw/sources with their .sig files
-  (mingw-w64-libiconv-1.19-1.src.tar.zst, sha256
-  74428280c17094da5b702c29b2e1a0abae59556ea5dfdd65705cc8ccc1e000fb;
-  mingw-w64-7zip-26.04-1.src.tar.zst, sha256
-  75a5d9f4e714f891b1e6204bf6f5b9a5740ba2247d41cf82478a670c47523bbe; both signed by MSYS2's key
-  5F944B027F7FE2091985AA2EFA11531AA0AA7F57). A newer MSYS2 package needs its source package too.
+- zig-x86_64-windows-0.17.0/: the official Windows build of the same Zig (ziglang.org,
+  zig-x86_64-windows-0.17.0.zip, sha256 b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428),
+  which the zip carries to compile the player's translation. (Taken from td6-native's copy.)
+- python-win/python/: CPython 3.14.8 for Windows from python-build-standalone (release 20261020,
+  cpython-3.14.8+20261020-x86_64-pc-windows-msvc-install_only_stripped.tar.gz, sha256
+  6761cf0dd740591df7643cf55fd03913c8ec7ddd88b419fe2f170abe3479e198): the zip carries it, without Tk
+  and the test suite, to run the translator's Python files.
+- capstone-win/: capstone-5.0.9-py3-none-win_amd64.whl from PyPI, unpacked (sha256
+  732cedbbb56d42e723f14d7af6387f1454194a820b4b96b56d1e53f865ef85d0).
+- tools/: wcc, wcxx, war, wranlib, wrc (`zig cc -target x86_64-windows-gnu` and so on), wcc-ff (wcc
+  without the GNU ld options FFmpeg's configure adds for MinGW, which lld refuses) and
+  toolchain.cmake, a CMake toolchain file using them.
+- sdl3/: SDL3 3.4.18 built with that toolchain (SDL_SHARED=OFF, SDL_STATIC=ON, SDL_TEST_LIBRARY=OFF);
+  zlib/: zlib 1.3.1's sources compiled into zlib/lib/libz.a, headers and LICENSE beside it;
+  vulkan/: Vulkan's headers and lib/libvulkan-1.a, an import library made with `zig dlltool` from
+  vulkan-1.def (every vk* function the Linux loader exports, which covers all 1NSANE calls). These
+  three as td6-native built them (its third_party/README.md).
+- tools/release/win_deps.sh builds the rest into win/ from the sources below (unpacked here, the
+  archives in downloads/): freetype/, libarchive/ (libarchive-13.dll), 7zip/ (7z.exe), ffmpeg-exe/.
+- FreeType 2.15.0 (FreeType Licence): download.savannah.gnu.org/releases/freetype
+  (freetype-2.15.0.tar.xz, sha256 93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5),
+  unpacked as freetype-2.15.0/: the modules OpenType fonts need, for the runtime and the launcher.
+- libarchive 3.8.10 (BSD licence): www.libarchive.org/downloads (libarchive-3.8.10.tar.xz, sha256
+  56cad765459d5ee25a3b761f90c47d99379d28297fbfb72d908880d6b875fb96, with its .asc), unpacked as
+  libarchive-3.8.10/: a DLL without compression or crypto libraries (RAR needs none), loaded by
+  mods.c for RAR fan downloads.
+- 7-Zip 26.06 (LGPL 2.1 with the unRAR restriction): github.com/ip7z/7zip/releases/download/26.06
+  (7z2606-src.tar.xz, sha256 a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4, as
+  GitHub's release lists it), unpacked into 7zip-26.06/: its console 7zz (Bundles/Alone2) as 7z.exe,
+  for the RAR 2.0 entries libarchive cannot unpack. The zip's release carries the source archive.
+- FFmpeg 8.0.1 (LGPL 2.1 or later): ffmpeg-8.0.1.tar.xz from ffmpeg.org (sha256
+  05ee0b03119b45c0bdb4df654b96802e909e0a752f72e4fe3794f487229e5a41, with its .asc), unpacked as
+  ffmpeg-8.0.1/: ffmpeg.exe with only what the intro videos use (AVI, Indeo 5, PCM, raw output). The
+  zip's release carries the source archive.
+- DLSS/ as above (NVIDIA DLSS SDK 310.9.1); innoextract/win/ (the author's Windows build, as above).
+
+Testing the Windows build under Wine (Proton 10): Wine keeps the low memory the program needs for its
+own allocations, so runs need td6-native's tools/dev/wine_lowfree.c (LD_PRELOAD into Wine; it says why).

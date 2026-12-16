@@ -55,6 +55,7 @@
 #include "funcs.h"
 #include "image.h"
 #include "mods.h"
+#include "headlights.h"
 
 #define VERTS_ROOM 2048u                /* 0x21f9ab8 (12 bytes each), 0xa1b1c0 (8 bytes each) */
 #define TRIS_ROOM  2048u                /* 0xa0ad68 (28 bytes each) */
@@ -456,6 +457,8 @@ static int in_attach;
 
 static int attach_hook(CPU *c)
 {
+    if (loading && !in_attach)
+        headlights_attach(c, ARG(0), ARG(1), ARG(2), loading_name);
     if (in_attach || !mods_active || !loading || stock_car(loading_name))
         return 0;
     uint32_t ph = ARG(0), pos = ARG(1), off = ARG(2), t[3] = {ARG(3), ARG(4), ARG(5)};
@@ -470,6 +473,9 @@ static int attach_hook(CPU *c)
     double err = 0;
     if (t[0] >= n || t[1] >= n || t[2] >= n)
         why = "points the car doesn't have";
+    else if (t[0] == t[1] && t[1] == t[2])
+        err = attach_error(pts, t, p, off);     /* one point three times: the part goes on that point, as the modder means (issue #7: brake
+               calipers on a wheel's point, "18 18 18", their .vht place set aside for the menus) */
     else if ((err = attach_error(pts, t, p, off)) > ATTACH_OFF_MAX)
         why = "points in a line";
     if (log_sizes)

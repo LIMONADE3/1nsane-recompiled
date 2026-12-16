@@ -438,6 +438,57 @@ static int extract_unar(const Mod *m, const char *out)
 
 static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
+/* A mods.txt folder with the environment's variables filled in (issue #24: "cars %appdata%\1nsane-native\
+   Custom\Cars"): %NAME%, $NAME and ${NAME} (letters, digits, _; on Windows any case, as its environment
+   is), and a leading ~ (HOME, else USERPROFILE). A name not set is left as written, and logged. */
+static void expand_vars(const char *in, char *out, size_t size)
+{
+    size_t o = 0;
+    for (const char *p = in; *p && o + 1 < size; ) {
+        char name[128];
+        size_t n = 0;
+        const char *end = NULL;
+        if (p == in && *p == '~' && (p[1] == '/' || p[1] == '\\' || !p[1])) {
+            snprintf(name, sizeof name, "%s", getenv("HOME") ? "HOME" : "USERPROFILE");
+            end = p + 1;
+        } else if (*p == '%') {
+            const char *q = strchr(p + 1, '%');
+            if (q && q > p + 1 && (size_t)(q - p - 1) < sizeof name) {
+                n = (size_t)(q - p - 1);
+                memcpy(name, p + 1, n);
+                name[n] = 0;
+                end = q + 1;
+            }
+        } else if (*p == '$') {
+            const char *q = p + 1;
+            int brace = *q == '{';
+            q += brace;
+            while ((isalnum((unsigned char)*q) || *q == '_') && n + 1 < sizeof name)
+                name[n++] = *q++;
+            name[n] = 0;
+            if (n && (!brace || *q == '}'))
+                end = q + brace;
+        }
+        const char *v = end ? getenv(name) : NULL;
+        if (end && !v) {
+            char up[128];
+            size_t k = 0;
+            for (; name[k] && k + 1 < sizeof up; k++) up[k] = (char)toupper((unsigned char)name[k]);
+            up[k] = 0;
+            v = getenv(up);
+            if (!v)
+                LOG(LOG_ALWAYS, "mods.txt: \"%s\" is not set; \"%.*s\" left as written", name, (int)(end - p), p);
+        }
+        if (v) {
+            o += (size_t)snprintf(out + o, size - o, "%s", v);
+            if (o >= size) o = size - 1;
+            p = end;
+        } else
+            out[o++] = *p++;
+    }
+    out[o] = 0;
+}
+
 static void scan_folder(int kind, const char *dir)
 {
     DIR *d = opendir(dir);
@@ -637,7 +688,9 @@ void mods_init(void)
         }
         s += 5;
         while (*s == ' ' || *s == '\t') s++;
-        scan_folder(kind, s);
+        char path[4096];
+        expand_vars(s, path, sizeof path);
+        scan_folder(kind, path);
     }
     fclose(f);
     int nstock[2];

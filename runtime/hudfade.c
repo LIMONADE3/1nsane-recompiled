@@ -146,12 +146,16 @@ static int arrow_target_hook(CPU *c)
 
 void hudfade_init(void)
 {
+    if (deterministic && !getenv("INSANE_ENHANCED"))
+        return;                     /* the game as shipped: --test runs compare it */
     hook_hud_fade = fade_hook;
     hook_arrow_target = arrow_target_hook;
 }
 
 double port_frame_limit_ms(double ms)
 {
+    if (deterministic && !getenv("INSANE_ENHANCED"))
+        return ms;
     if (menu_fps < 0)
         read_options();
     if (menu_fps < 10 || R32(0x1c54d04u) || R32(0x1554548u))

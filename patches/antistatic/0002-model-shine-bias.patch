@@ -1,0 +1,42 @@
+--- a/runtime/d3d7/vk.c
++++ b/runtime/d3d7/vk.c
+@@ -3808,5 +3808,5 @@
+    shadow.w bit 16) and recorded to be drawn again after the view with what rays meet */
+ static void refl_gather(const D3DState *st, const TnlConst *k, const void *raw, int nv, PushDraw *pc, uint32_t sbf,
+-                        uint32_t dbf, int blend, int zwrite, int ztest, GpuImg *z, int water, GpuImg *t0, const int *sc,
++                        uint32_t dbf, int blend, int zwrite, int ztest, GpuImg *z, float bias, int water, GpuImg *t0, const int *sc,
+                         uint32_t cull, VkBuffer vbuf, VkBuffer ibuf, VkDeviceSize voff, VkDeviceSize ioff,
+                         VkDeviceAddress vaddr, VkDeviceAddress iaddr, uint32_t nidx, uint32_t first, int32_t vbase)
+@@ -3900,5 +3900,5 @@
+     d->cull = cull == 2 ? VK_CULL_MODE_FRONT_BIT : cull == 3 ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+     d->zf = (VkCompareOp)(r[RS_ZFUNC] >= 1 && r[RS_ZFUNC] <= 8 ? r[RS_ZFUNC] - 1 : VK_COMPARE_OP_LESS_OR_EQUAL);
+-    d->bias = ztest ? zbias_units(z, r[RS_ZBIAS]) : 0;
++    d->bias = bias;
+     d->zfmt = z ? z->format : VK_FORMAT_UNDEFINED;
+ }
+@@ -4392,4 +4392,11 @@
+     int ztest = z && r[RS_ZENABLE];
+     int zwrite = ztest && r[RS_ZWRITEENABLE];
++    float bias = ztest ? zbias_units(z, r[RS_ZBIAS]) : 0;
++    /* Coplanar model environment pass: no bias (the same mesh redrawn lands on its own depth, which LEQUAL
++       takes; issue #21: one unit still let a hidden seat's shine through a door on D24) */
++    if (k && topo == 0 && !far_bind && !inst_bind && ztest && !zwrite &&
++        blend && sbf == 5 && dbf == 2 && r[RS_ZFUNC] == 4 && r[RS_ZBIAS] == 1 &&
++        (!r_mrt || sv.cls == VK_SH_OBJECT || sv.cls == VK_SH_PARTS))
++        bias = 0.0f;
+     int geo_write = zwrite;           /* attachment 2: written by the depth-writing draws (or marked) */
+     if (r_mrt) {
+@@ -4558,5 +4565,5 @@
+         }
+         if (sv.v.refl && k && !far_bind && !inst_bind && topo == 0)
+-            refl_gather(st, k, raw, nv, &pc, sbf, dbf, blend, zwrite, ztest, z, water, t0, sc, cull, vbuf, ibuf, voff, ioff,
++            refl_gather(st, k, raw, nv, &pc, sbf, dbf, blend, zwrite, ztest, z, bias, water, t0, sc, cull, vbuf, ibuf, voff, ioff,
+                         vaddr, iaddr, nidx, first, vbase);
+         if (st_print)
+@@ -4633,5 +4640,5 @@
+     }
+     set_state(c, sc, cull == 2 ? VK_CULL_MODE_FRONT_BIT : cull == 3 ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE, ztest,
+-              zwrite, (VkCompareOp)zf, ztest ? zbias_units(z, r[RS_ZBIAS]) : 0);
++              zwrite, (VkCompareOp)zf, bias);
+ #if defined(PORT_D3D7_STENCIL)
+     memset(st_stencil, 0, sizeof st_stencil);
